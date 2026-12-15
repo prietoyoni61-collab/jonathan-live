@@ -25,6 +25,7 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private val views = mutableListOf<View>()
     private val scheduler = Handler(Looper.getMainLooper())
+    private var activeStyle: Int = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -32,8 +33,9 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = getSharedPreferences("overlay_settings", MODE_PRIVATE)
         val color = prefs.getInt("color", 0xDD6545D8.toInt())
-        val top = prefs.getString("top_text", "JONATHAN LIVE · FREE FIRE") ?: "JONATHAN LIVE"
-        val bottom = prefs.getString("bottom_text", "SEGUIME PARA MÁS PARTIDAS 💜") ?: "SEGUIME"
+        activeStyle = prefs.getInt("overlay_style", 0).coerceIn(0, 3)
+        val top = prefs.getString("top_text", "") ?: ""
+        val bottom = prefs.getString("bottom_text", "") ?: ""
         if (top.isNotBlank()) addTextBanner("🔴 LIVE  •  $top", Gravity.TOP, color, 58)
         if (bottom.isNotBlank()) addTextBanner(bottom, Gravity.BOTTOM, color, 64)
 
@@ -75,10 +77,25 @@ class OverlayService : Service() {
         startForeground(7, notification)
     }
 
+    private fun styleAccent(): Int = when (activeStyle) {
+        1 -> 0xFF00D9FF.toInt()
+        2 -> 0xFFFF3F9B.toInt()
+        3 -> 0xFF9B7CFF.toInt()
+        else -> 0xFF8D65FF.toInt()
+    }
+
     private fun gamerBackground(color: Int, radius: Float = 16f) = GradientDrawable().apply {
-        setColor(0xF012102B.toInt())
+        val accent = styleAccent()
+        val dark = when (activeStyle) {
+            1 -> 0xF0062430.toInt()
+            2 -> 0xF0261024.toInt()
+            3 -> 0xF01A1238.toInt()
+            else -> 0xF012102B.toInt()
+        }
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(dark, 0xF01B1740.toInt())
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(2f), color or 0xFF000000.toInt())
+        setStroke(dp(if (activeStyle == 3) 1.5f else 2f), accent)
     }
 
     private fun addTextBanner(label: String, verticalGravity: Int, color: Int, heightDp: Int) {
@@ -106,7 +123,7 @@ class OverlayService : Service() {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageURI(Uri.parse(uriString))
             contentDescription = "Imagen flotante personalizable"
-            background = gamerBackground(0xFF8D65FF.toInt(), 12f)
+            background = gamerBackground(styleAccent(), 12f)
             setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
             elevation = dp(12f).toFloat()
         }

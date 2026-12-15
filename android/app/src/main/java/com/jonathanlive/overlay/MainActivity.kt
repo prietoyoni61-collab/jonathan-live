@@ -68,8 +68,36 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 10)
         })
 
+        val profileCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF24205A.toInt(), 0xFF0D3448.toInt())
+            ).apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), 0xFF5E8BFF.toInt()) }
+        }
+        profileCard.addView(TextView(this).apply {
+            text = "PERFIL ACTIVO"
+            textSize = 11f
+            setTextColor(0xFF6EE7FF.toInt())
+        })
+        profileCard.addView(TextView(this).apply {
+            text = "JONATHAN LIVE"
+            textSize = 21f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        profileCard.addView(TextView(this).apply {
+            text = "CREADOR  ·  FREE FIRE  ·  STREAM OVERLAYS"
+            textSize = 10f
+            setTextColor(0xFFD6D7FF.toInt())
+        })
+        content.addView(profileCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10); bottomMargin = dp(12)
+        })
+
         preview = TouchPreview()
-        content.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290)))
+        content.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)))
 
         topText = EditText(this).apply {
             hint = "Texto del banner superior"

@@ -18,11 +18,13 @@ class MainActivity : Activity() {
     private lateinit var topText: EditText
     private lateinit var bottomText: EditText
     private var bannerColor: Int = 0xDD6545D8.toInt()
+    private var selectedImageUri: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("overlay_settings", MODE_PRIVATE)
         bannerColor = prefs.getInt("color", bannerColor)
+        selectedImageUri = prefs.getString("bottom_image_uri", null)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -54,6 +56,20 @@ class MainActivity : Activity() {
         }
         root.addView(topText, fieldParams())
         root.addView(bottomText, fieldParams())
+
+        root.addView(Button(this).apply {
+            text = if (selectedImageUri == null) "AGREGAR IMAGEN INFERIOR" else "CAMBIAR IMAGEN INFERIOR"
+            setOnClickListener { chooseBottomImage() }
+        }, buttonParams())
+        root.addView(Button(this).apply {
+            text = "QUITAR IMAGEN INFERIOR"
+            setOnClickListener {
+                selectedImageUri = null
+                getSharedPreferences("overlay_settings", MODE_PRIVATE).edit().remove("bottom_image_uri").apply()
+                Toast.makeText(this@MainActivity, "Imagen quitada", Toast.LENGTH_SHORT).show()
+            }
+        }, buttonParams())
+
         root.addView(TextView(this).apply {
             text = "Color de los banners"
             textSize = 14f
@@ -84,7 +100,7 @@ class MainActivity : Activity() {
             }
         }, buttonParams())
         root.addView(Button(this).apply {
-            text = "ACTIVAR BANNERS"
+            text = "ACTIVAR / ACTUALIZAR BANNERS"
             setOnClickListener {
                 saveSettings()
                 activateOverlay()
@@ -95,6 +111,29 @@ class MainActivity : Activity() {
             setOnClickListener { stopService(Intent(this@MainActivity, OverlayService::class.java)) }
         }, buttonParams())
         setContentView(root)
+    }
+
+    private fun chooseBottomImage() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 41)
+    }
+
+    @Deprecated("Deprecated in Android API, retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 41 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            selectedImageUri = uri.toString()
+            getSharedPreferences("overlay_settings", MODE_PRIVATE).edit()
+                .putString("bottom_image_uri", selectedImageUri).apply()
+            Toast.makeText(this, "Imagen seleccionada. Tocá activar/actualizar banners.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun fieldParams() = LinearLayout.LayoutParams(
@@ -110,6 +149,7 @@ class MainActivity : Activity() {
             .putString("top_text", topText.text.toString().ifBlank { "JONATHAN LIVE" })
             .putString("bottom_text", bottomText.text.toString().ifBlank { "SEGUIME PARA MÁS PARTIDAS" })
             .putInt("color", bannerColor)
+            .putString("bottom_image_uri", selectedImageUri)
             .apply()
     }
 
@@ -119,6 +159,7 @@ class MainActivity : Activity() {
             startActivity(intent)
             return
         }
+        stopService(Intent(this, OverlayService::class.java))
         val intent = Intent(this, OverlayService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
     }

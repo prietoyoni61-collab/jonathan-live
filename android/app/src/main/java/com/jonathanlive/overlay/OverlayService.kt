@@ -42,6 +42,11 @@ class OverlayService : Service() {
         val metrics = resources.displayMetrics
         val screenW = metrics.widthPixels
         val screenH = metrics.heightPixels
+        // Full-screen gamer frame: MATCH_PARENT lets Android resize it automatically on rotation.
+        addView(GamerFrameView(), overlayParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT })
         for (i in 1..3) {
             val uri = prefs.getString("image_uri_$i", null) ?: continue
             val wPct = prefs.getInt("img_${i}_w", 35).coerceIn(5, 100)
@@ -96,6 +101,41 @@ class OverlayService : Service() {
         colors = intArrayOf(dark, 0xFF1B1740.toInt())
         cornerRadius = dp(radius).toFloat()
         setStroke(dp(if (activeStyle == 3) 1.5f else 2f), accent)
+    }
+
+    private inner class GamerFrameView : View(this@OverlayService) {
+        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val inset = dp(7f).toFloat()
+            val corner = dp(34f).toFloat()
+            val accent = styleAccent()
+            // A crisp double neon border with open corners keeps the game visible.
+            line.color = accent
+            line.strokeWidth = dp(2.4f).toFloat()
+            line.alpha = 245
+            line.setShadowLayer(dp(7f).toFloat(), 0f, 0f, accent)
+            val right = width - inset
+            val bottom = height - inset
+            canvas.drawLine(inset, inset, inset + corner, inset, line)
+            canvas.drawLine(inset, inset, inset, inset + corner, line)
+            canvas.drawLine(right - corner, inset, right, inset, line)
+            canvas.drawLine(right, inset, right, inset + corner, line)
+            canvas.drawLine(inset, bottom - corner, inset, bottom, line)
+            canvas.drawLine(inset, bottom, inset + corner, bottom, line)
+            canvas.drawLine(right - corner, bottom, right, bottom, line)
+            canvas.drawLine(right, bottom - corner, right, bottom, line)
+            line.clearShadowLayer()
+            line.strokeWidth = dp(1f).toFloat()
+            line.alpha = 120
+            val inner = dp(12f).toFloat()
+            canvas.drawRoundRect(inset + inner, inset + inner, right - inner, bottom - inner,
+                dp(12f).toFloat(), dp(12f).toFloat(), line)
+        }
     }
 
     private fun addTextBanner(label: String, verticalGravity: Int, color: Int, heightDp: Int) {

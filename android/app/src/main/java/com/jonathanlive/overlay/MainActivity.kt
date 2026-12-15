@@ -198,15 +198,15 @@ class MainActivity : Activity() {
         root.addView(schedule)
         addSlider(root, index, "show", "Minutos visible", prefs.getInt("img_${n}_show_min", 1), 60, 1)
         addSlider(root, index, "hide", "Minutos oculta", prefs.getInt("img_${n}_hide_min", 1), 60, 1)
-        addSlider(root, index, "x", "Posición horizontal", prefs.getInt("img_${n}_x", 5), 100)
-        addSlider(root, index, "y", "Posición vertical", prefs.getInt("img_${n}_y", 15 + index * 12), 100)
-        addSlider(root, index, "w", "Ancho", prefs.getInt("img_${n}_w", 35), 100)
-        addSlider(root, index, "h", "Alto", prefs.getInt("img_${n}_h", 18), 60)
+        addSlider(root, index, "x", "Posición horizontal", prefs.getInt("img_${n}_x", 5), 100, visible = false)
+        addSlider(root, index, "y", "Posición vertical", prefs.getInt("img_${n}_y", 15 + index * 12), 100, visible = false)
+        addSlider(root, index, "w", "Ancho", prefs.getInt("img_${n}_w", 35), 100, visible = false)
+        addSlider(root, index, "h", "Alto", prefs.getInt("img_${n}_h", 18), 60, visible = false)
     }
 
-    private fun addSlider(root: LinearLayout, index: Int, key: String, title: String, initial: Int, max: Int, min: Int = 0) {
+    private fun addSlider(root: LinearLayout, index: Int, key: String, title: String, initial: Int, max: Int, min: Int = 0, visible: Boolean = true) {
         val label = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f }
-        root.addView(label)
+        if (visible) root.addView(label)
         val bar = SeekBar(this).apply {
             this.max = max - min
             progress = (initial - min).coerceIn(0, max - min)
@@ -222,7 +222,7 @@ class MainActivity : Activity() {
         }
         label.text = if (key == "show" || key == "hide") "$title: ${bar.progress + min} min" else "$title: ${bar.progress}%"
         seekBars[index][key] = bar
-        root.addView(bar)
+        if (visible) root.addView(bar)
     }
 
     private fun chooseImage(index: Int) {

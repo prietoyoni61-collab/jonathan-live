@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -15,10 +16,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
-import android.graphics.Point
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 
@@ -121,9 +121,22 @@ class OverlayService : Service() {
         addView(banner, params)
     }
 
+    private fun pointerDistance(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        val dx: Float
+        val dy: Float
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dx = event.getRawX(0) - event.getRawX(1)
+            dy = event.getRawY(0) - event.getRawY(1)
+        } else {
+            dx = event.getX(0) - event.getX(1)
+            dy = event.getY(0) - event.getY(1)
+        }
+        return kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+    }
+
     private fun addFloatingImage(slot: Int, uriString: String, width: Int, height: Int, x: Int, y: Int): ImageView {
         val image = ImageView(this).apply {
-            // Imagen original completa, sin marco, fondo, esquinas ni relleno.
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageURI(Uri.parse(uriString))
             contentDescription = "Imagen flotante personalizable"
@@ -147,32 +160,31 @@ class OverlayService : Service() {
         image.setOnTouchListener { view, event ->
             val layout = view.layoutParams as WindowManager.LayoutParams
             when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
+                MotionEvent.ACTION_DOWN -> {
                     dragOffsetX = event.rawX - layout.x
                     dragOffsetY = event.rawY - layout.y
                     true
                 }
-                android.view.MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
-                    pinchStartDistance = kotlin.math.hypot(
-                        (event.getX(0) - event.getX(1)).toDouble(),
-                        (event.getY(0) - event.getY(1)).toDouble()
-                    ).toFloat().coerceAtLeast(1f)
-                    pinchStartWidth = layout.width
-                    pinchStartHeight = layout.height
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount >= 2) {
+                        pinchStartDistance = pointerDistance(event).coerceAtLeast(1f)
+                        pinchStartWidth = layout.width
+                        pinchStartHeight = layout.height
+                    }
                     true
-                } else true
-                android.view.MotionEvent.ACTION_MOVE -> {
+                }
+                MotionEvent.ACTION_MOVE -> {
                     if (event.pointerCount >= 2 && pinchStartDistance > 0f) {
-                        val distance = kotlin.math.hypot(
-                            (event.getX(0) - event.getX(1)).toDouble(),
-                            (event.getY(0) - event.getY(1)).toDouble()
-                        ).toFloat()
-                        val factor = (distance / pinchStartDistance).coerceIn(0.35f, 3f)
+                        val distance = pointerDistance(event)
+                        val factor = (distance / pinchStartDistance).coerceIn(0.25f, 4f)
                         val (screenWidth, screenHeight) = screenSize()
-                        layout.width = (pinchStartWidth * factor).toInt().coerceIn(dp(40f), screenWidth)
-                        layout.height = (pinchStartHeight * factor).toInt().coerceIn(dp(40f), screenHeight)
-                        layout.x = layout.x.coerceIn(0, (screenWidth - layout.width).coerceAtLeast(0))
-                        layout.y = layout.y.coerceIn(0, (screenHeight - layout.height).coerceAtLeast(0))
+                        val newWidth = (pinchStartWidth * factor).toInt().coerceIn(dp(40f), screenWidth)
+                        val newHeight = (pinchStartHeight * factor).toInt().coerceIn(dp(40f), screenHeight)
+                        layout.width = newWidth
+                        layout.height = newHeight
+                        layout.x = layout.x.coerceIn(0, (screenWidth - newWidth).coerceAtLeast(0))
+                        layout.y = layout.y.coerceIn(0, (screenHeight - newHeight).coerceAtLeast(0))
+                        view.requestLayout()
                     } else if (event.pointerCount == 1) {
                         val (screenWidth, screenHeight) = screenSize()
                         layout.x = (event.rawX - dragOffsetX).toInt().coerceIn(0, (screenWidth - layout.width).coerceAtLeast(0))
@@ -181,11 +193,11 @@ class OverlayService : Service() {
                     runCatching { windowManager.updateViewLayout(view, layout) }
                     true
                 }
-                android.view.MotionEvent.ACTION_POINTER_UP -> {
+                MotionEvent.ACTION_POINTER_UP -> {
                     pinchStartDistance = 0f
                     true
                 }
-                android.view.MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP -> {
                     pinchStartDistance = 0f
                     val (screenWidth, screenHeight) = screenSize()
                     val maxX = (screenWidth - layout.width).coerceAtLeast(1)
@@ -198,7 +210,7 @@ class OverlayService : Service() {
                         .apply()
                     true
                 }
-                android.view.MotionEvent.ACTION_CANCEL -> { pinchStartDistance = 0f; true }
+                MotionEvent.ACTION_CANCEL -> { pinchStartDistance = 0f; true }
                 else -> true
             }
         }

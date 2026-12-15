@@ -2,11 +2,18 @@ package com.jonathanlive.overlay
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -16,10 +23,12 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.hypot
 
 class MainActivity : Activity() {
     private lateinit var topText: EditText
     private lateinit var bottomText: EditText
+    private lateinit var preview: TouchPreview
     private var bannerColor: Int = 0xDD6545D8.toInt()
     private val imageUris = arrayOfNulls<String>(3)
     private val labels = arrayOfNulls<TextView>(3)
@@ -43,11 +52,20 @@ class MainActivity : Activity() {
             setTextColor(0xFF9C85FF.toInt())
         })
         content.addView(TextView(this).apply {
-            text = "Personalizá tus banners e imágenes"
+            text = "Editor táctil gamer"
             textSize = 15f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 10, 0, 18)
+            setTextColor(Color.WHITE)
+            setPadding(0, 8, 0, 8)
         })
+        content.addView(TextView(this).apply {
+            text = "Arrastrá una imagen para moverla · Usá dos dedos para cambiar su tamaño"
+            textSize = 13f
+            setTextColor(0xFFD1CBE8.toInt())
+            setPadding(0, 0, 0, 10)
+        })
+
+        preview = TouchPreview()
+        content.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290)))
 
         topText = EditText(this).apply {
             hint = "Texto del banner superior"
@@ -62,21 +80,34 @@ class MainActivity : Activity() {
         content.addView(topText, fieldParams())
         content.addView(bottomText, fieldParams())
 
-        content.addView(sectionTitle("Imágenes flotantes (hasta 3)"))
+        content.addView(sectionTitle("Imágenes (hasta 3)"))
         for (i in 0..2) addImageEditor(content, i, prefs)
 
-        content.addView(sectionTitle("Color de los banners"))
-        val colors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("VIOLETA" to 0xDD6545D8.toInt(), "AZUL" to 0xDD1769AA.toInt(), "ROSA" to 0xDDC13D85.toInt()).forEach { (label, color) ->
-            colors.addView(Button(this).apply {
-                text = label
-                setOnClickListener { bannerColor = color; saveSettings(); Toast.makeText(this@MainActivity, "Color seleccionado", Toast.LENGTH_SHORT).show() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(sectionTitle("Colores gamer"))
+        val palette = listOf(
+            "VIOLETA" to 0xDD6545D8.toInt(), "AZUL" to 0xDD1769AA.toInt(),
+            "ROSA" to 0xDDC13D85.toInt(), "CIAN" to 0xDD00AFC8.toInt(),
+            "VERDE" to 0xDD27965B.toInt(), "ROJO" to 0xDDC43B48.toInt()
+        )
+        palette.chunked(3).forEach { group ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            group.forEach { (name, color) ->
+                line.addView(Button(this).apply {
+                    text = name
+                    setOnClickListener {
+                        bannerColor = color
+                        preview.invalidate()
+                        saveSettings()
+                        Toast.makeText(this@MainActivity, "Color aplicado", Toast.LENGTH_SHORT).show()
+                    }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            content.addView(line)
         }
-        content.addView(colors)
+
         content.addView(actionButton("GUARDAR CAMBIOS") {
             saveSettings()
-            Toast.makeText(this, "Cambios guardados", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Diseño guardado", Toast.LENGTH_SHORT).show()
         })
         content.addView(actionButton("ACTIVAR / ACTUALIZAR BANNERS") {
             saveSettings()
@@ -108,6 +139,7 @@ class MainActivity : Activity() {
             imageUris[index] = null
             prefs.edit().remove("image_uri_$n").apply()
             labels[index]?.text = "No hay imagen seleccionada"
+            preview.reloadImages()
             saveSettings()
         })
         addSlider(root, index, "x", "Posición horizontal", prefs.getInt("img_${n}_x", 5), 100)
@@ -117,11 +149,7 @@ class MainActivity : Activity() {
     }
 
     private fun addSlider(root: LinearLayout, index: Int, key: String, title: String, initial: Int, max: Int) {
-        val n = index + 1
-        val label = TextView(this).apply {
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 13f
-        }
+        val label = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f }
         root.addView(label)
         val bar = SeekBar(this).apply {
             this.max = max
@@ -129,6 +157,7 @@ class MainActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     label.text = "$title: $progress%"
+                    preview.invalidate()
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) { saveSettings() }
@@ -148,7 +177,7 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 41 + index)
     }
 
-    @Deprecated("Deprecated in Android API, retained for broad device compatibility")
+    @Deprecated("Deprecated Android callback kept for device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val index = requestCode - 41
@@ -158,8 +187,9 @@ class MainActivity : Activity() {
             runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
             imageUris[index] = uri.toString()
             labels[index]?.text = "Imagen seleccionada"
+            preview.reloadImages()
             saveSettings()
-            Toast.makeText(this, "Imagen ${index + 1} cargada. Activá/actualizá los banners.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Imagen cargada. Tocala en la vista previa para moverla.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -179,6 +209,112 @@ class MainActivity : Activity() {
         edit.apply()
     }
 
+    private fun syncSliders(index: Int, x: Int, y: Int, w: Int, h: Int) {
+        seekBars[index]["x"]?.progress = x.coerceIn(0, 100)
+        seekBars[index]["y"]?.progress = y.coerceIn(0, 100)
+        seekBars[index]["w"]?.progress = w.coerceIn(5, 100)
+        seekBars[index]["h"]?.progress = h.coerceIn(5, 60)
+    }
+
+    private inner class TouchPreview : View(this@MainActivity) {
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF080817.toInt() }
+        private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF17142B.toInt() }
+        private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat(); color = 0xFF9C85FF.toInt() }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = dp(12).toFloat(); isFakeBoldText = true }
+        private val bitmaps = arrayOfNulls<Bitmap>(3)
+        private var selected = -1
+        private var lastX = 0f
+        private var lastY = 0f
+        private var pinchStart = 0f
+        private var startW = 0
+        private var startH = 0
+
+        fun reloadImages() {
+            for (i in 0..2) {
+                bitmaps[i] = imageUris[i]?.let { raw ->
+                    runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+                }
+            }
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), dp(16).toFloat(), dp(16).toFloat(), bg)
+            val topRect = RectF(dp(8).toFloat(), dp(8).toFloat(), width - dp(8).toFloat(), dp(43).toFloat())
+            box.color = bannerColor
+            canvas.drawRoundRect(topRect, dp(8).toFloat(), dp(8).toFloat(), box)
+            canvas.drawText("🔴 LIVE  •  ${topText.text}", dp(16).toFloat(), dp(30).toFloat(), textPaint)
+            val bottomRect = RectF(dp(8).toFloat(), height - dp(43).toFloat(), width - dp(8).toFloat(), height - dp(8).toFloat())
+            canvas.drawRoundRect(bottomRect, dp(8).toFloat(), dp(8).toFloat(), box)
+            canvas.drawText(bottomText.text.toString().take(34), dp(16).toFloat(), height - dp(22).toFloat(), textPaint)
+            for (i in 0..2) {
+                val x = seekBars.getOrNull(i)?.get("x")?.progress ?: 5
+                val y = seekBars.getOrNull(i)?.get("y")?.progress ?: (15 + i * 12)
+                val w = seekBars.getOrNull(i)?.get("w")?.progress ?: 35
+                val h = seekBars.getOrNull(i)?.get("h")?.progress ?: 18
+                if (imageUris[i] == null) continue
+                val rect = RectF(width * x / 100f, height * y / 100f, width * (x + w) / 100f, height * (y + h) / 100f)
+                bitmaps[i]?.let { canvas.drawBitmap(it, null, rect, Paint(Paint.ANTI_ALIAS_FLAG)) }
+                if (selected == i) canvas.drawRoundRect(rect, dp(5).toFloat(), dp(5).toFloat(), border)
+            }
+            if (imageUris.all { it == null }) {
+                textPaint.textSize = dp(13).toFloat()
+                canvas.drawText("TU VISTA PREVIA", dp(16).toFloat(), height / 2f, textPaint)
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x; lastY = event.y
+                    selected = (2 downTo 0).firstOrNull { i ->
+                        if (imageUris[i] == null) false else {
+                            val x = seekBars[i]["x"]?.progress ?: 5
+                            val y = seekBars[i]["y"]?.progress ?: (15 + i * 12)
+                            val w = seekBars[i]["w"]?.progress ?: 35
+                            val h = seekBars[i]["h"]?.progress ?: 18
+                            event.x in (width * x / 100f)..(width * (x + w) / 100f) &&
+                                event.y in (height * y / 100f)..(height * (y + h) / 100f)
+                        }
+                    } ?: -1
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> if (selected >= 0 && event.pointerCount >= 2) {
+                    pinchStart = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+                    startW = seekBars[selected]["w"]?.progress ?: 35
+                    startH = seekBars[selected]["h"]?.progress ?: 18
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> if (selected >= 0) {
+                    if (event.pointerCount >= 2 && pinchStart > 0f) {
+                        val distance = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+                        val factor = (distance / pinchStart).coerceIn(0.5f, 2.5f)
+                        seekBars[selected]["w"]?.progress = (startW * factor).toInt().coerceIn(5, 100)
+                        seekBars[selected]["h"]?.progress = (startH * factor).toInt().coerceIn(5, 60)
+                    } else {
+                        val dx = ((event.x - lastX) / width * 100).toInt()
+                        val dy = ((event.y - lastY) / height * 100).toInt()
+                        val xBar = seekBars[selected]["x"]
+                        val yBar = seekBars[selected]["y"]
+                        xBar?.progress = ((xBar?.progress ?: 0) + dx).coerceIn(0, 100)
+                        yBar?.progress = ((yBar?.progress ?: 0) + dy).coerceIn(0, 100)
+                        lastX = event.x; lastY = event.y
+                    }
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (selected >= 0) saveSettings()
+                    pinchStart = 0f
+                    return true
+                }
+            }
+            return true
+        }
+    }
+
     private fun activateOverlay() {
         if (!Settings.canDrawOverlays(this)) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -190,18 +326,12 @@ class MainActivity : Activity() {
     }
 
     private fun sectionTitle(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 16f
-        setTextColor(0xFF9C85FF.toInt())
-        setPadding(0, 16, 0, 5)
+        this.text = text; textSize = 16f; setTextColor(0xFF9C85FF.toInt()); setPadding(0, 16, 0, 5)
     }
-
     private fun actionButton(text: String, action: () -> Unit) = Button(this).apply {
-        this.text = text
-        setOnClickListener { action() }
-        layoutParams = buttonParams()
+        this.text = text; setOnClickListener { action() }; layoutParams = buttonParams()
     }
-
     private fun fieldParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
     private fun buttonParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6 }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

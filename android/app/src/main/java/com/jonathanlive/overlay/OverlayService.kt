@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.graphics.Point
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -39,17 +40,19 @@ class OverlayService : Service() {
         if (top.isNotBlank()) addTextBanner("🔴 LIVE  •  $top", Gravity.TOP, color, 58)
         if (bottom.isNotBlank()) addTextBanner(bottom, Gravity.BOTTOM, color, 64)
 
-        val metrics = resources.displayMetrics
-        val screenW = metrics.widthPixels
-        val screenH = metrics.heightPixels
+        val (screenW, screenH) = screenSize()
         for (i in 1..3) {
             val uri = prefs.getString("image_uri_$i", null) ?: continue
             val wPct = prefs.getInt("img_${i}_w", 35).coerceIn(5, 100)
             val hPct = prefs.getInt("img_${i}_h", 18).coerceIn(5, 60)
             val xPct = prefs.getInt("img_${i}_x", 5).coerceIn(0, 100 - wPct)
             val yPct = prefs.getInt("img_${i}_y", 15 + (i - 1) * 12).coerceIn(0, 100 - hPct)
-            val image = addFloatingImage(i, uri, screenW * wPct / 100, screenH * hPct / 100,
-                screenW * xPct / 100, screenH * yPct / 100)
+            val imageWidth = (screenW * wPct / 100).coerceAtLeast(dp(40f))
+            val imageHeight = (screenH * hPct / 100).coerceAtLeast(dp(40f))
+            val maxX = (screenW - imageWidth).coerceAtLeast(0)
+            val maxY = (screenH - imageHeight).coerceAtLeast(0)
+            val image = addFloatingImage(i, uri, imageWidth, imageHeight,
+                maxX * xPct / 100, maxY * yPct / 100)
             if (prefs.getBoolean("img_${i}_schedule", false)) {
                 val showMs = prefs.getInt("img_${i}_show_min", 1).coerceIn(1, 60) * 60_000L
                 val hideMs = prefs.getInt("img_${i}_hide_min", 1).coerceIn(1, 60) * 60_000L
@@ -131,8 +134,9 @@ class OverlayService : Service() {
         val safeHeight = height.coerceAtLeast(dp(40f))
         val params = touchableOverlayParams(safeWidth, safeHeight).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            this.x = x.coerceIn(0, (resources.displayMetrics.widthPixels - safeWidth).coerceAtLeast(0))
-            this.y = y.coerceIn(0, (resources.displayMetrics.heightPixels - safeHeight).coerceAtLeast(0))
+            val (screenWidth, screenHeight) = screenSize()
+            this.x = x.coerceIn(0, (screenWidth - safeWidth).coerceAtLeast(0))
+            this.y = y.coerceIn(0, (screenHeight - safeHeight).coerceAtLeast(0))
         }
         image.setOnTouchListener { view, event ->
             val layout = view.layoutParams as WindowManager.LayoutParams
@@ -143,17 +147,18 @@ class OverlayService : Service() {
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     val offset = view.tag as? FloatArray ?: floatArrayOf(0f, 0f)
-                    val maxX = (resources.displayMetrics.widthPixels - layout.width).coerceAtLeast(0)
-                    val maxY = (resources.displayMetrics.heightPixels - layout.height).coerceAtLeast(0)
+                    val (screenWidth, screenHeight) = screenSize()
+                    val maxX = (screenWidth - layout.width).coerceAtLeast(0)
+                    val maxY = (screenHeight - layout.height).coerceAtLeast(0)
                     layout.x = (event.rawX - offset[0]).toInt().coerceIn(0, maxX)
                     layout.y = (event.rawY - offset[1]).toInt().coerceIn(0, maxY)
                     runCatching { windowManager.updateViewLayout(view, layout) }
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
-                    val metrics = resources.displayMetrics
-                    val maxX = (metrics.widthPixels - layout.width).coerceAtLeast(1)
-                    val maxY = (metrics.heightPixels - layout.height).coerceAtLeast(1)
+                    val (screenWidth, screenHeight) = screenSize()
+                    val maxX = (screenWidth - layout.width).coerceAtLeast(1)
+                    val maxY = (screenHeight - layout.height).coerceAtLeast(1)
                     getSharedPreferences("overlay_settings", MODE_PRIVATE).edit()
                         .putInt("img_${slot}_x", (layout.x * 100 / maxX).coerceIn(0, 100))
                         .putInt("img_${slot}_y", (layout.y * 100 / maxY).coerceIn(0, 100))
@@ -196,6 +201,13 @@ class OverlayService : Service() {
     private fun addView(view: View, params: WindowManager.LayoutParams) {
         windowManager.addView(view, params)
         views.add(view)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screenSize(): Pair<Int, Int> {
+        val point = Point()
+        windowManager.defaultDisplay.getRealSize(point)
+        return point.x.coerceAtLeast(1) to point.y.coerceAtLeast(1)
     }
 
     private fun dp(value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()

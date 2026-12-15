@@ -139,33 +139,66 @@ class OverlayService : Service() {
             this.x = x.coerceIn(0, (screenWidth - safeWidth).coerceAtLeast(0))
             this.y = y.coerceIn(0, (screenHeight - safeHeight).coerceAtLeast(0))
         }
+        var pinchStartDistance = 0f
+        var pinchStartWidth = safeWidth
+        var pinchStartHeight = safeHeight
+        var dragOffsetX = 0f
+        var dragOffsetY = 0f
         image.setOnTouchListener { view, event ->
             val layout = view.layoutParams as WindowManager.LayoutParams
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    view.tag = floatArrayOf(event.rawX - layout.x, event.rawY - layout.y)
+                    dragOffsetX = event.rawX - layout.x
+                    dragOffsetY = event.rawY - layout.y
                     true
                 }
+                android.view.MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
+                    pinchStartDistance = kotlin.math.hypot(
+                        (event.getX(0) - event.getX(1)).toDouble(),
+                        (event.getY(0) - event.getY(1)).toDouble()
+                    ).toFloat().coerceAtLeast(1f)
+                    pinchStartWidth = layout.width
+                    pinchStartHeight = layout.height
+                    true
+                } else true
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    val offset = view.tag as? FloatArray ?: floatArrayOf(0f, 0f)
-                    val (screenWidth, screenHeight) = screenSize()
-                    val maxX = (screenWidth - layout.width).coerceAtLeast(0)
-                    val maxY = (screenHeight - layout.height).coerceAtLeast(0)
-                    layout.x = (event.rawX - offset[0]).toInt().coerceIn(0, maxX)
-                    layout.y = (event.rawY - offset[1]).toInt().coerceIn(0, maxY)
+                    if (event.pointerCount >= 2 && pinchStartDistance > 0f) {
+                        val distance = kotlin.math.hypot(
+                            (event.getX(0) - event.getX(1)).toDouble(),
+                            (event.getY(0) - event.getY(1)).toDouble()
+                        ).toFloat()
+                        val factor = (distance / pinchStartDistance).coerceIn(0.35f, 3f)
+                        val (screenWidth, screenHeight) = screenSize()
+                        layout.width = (pinchStartWidth * factor).toInt().coerceIn(dp(40f), screenWidth)
+                        layout.height = (pinchStartHeight * factor).toInt().coerceIn(dp(40f), screenHeight)
+                        layout.x = layout.x.coerceIn(0, (screenWidth - layout.width).coerceAtLeast(0))
+                        layout.y = layout.y.coerceIn(0, (screenHeight - layout.height).coerceAtLeast(0))
+                    } else if (event.pointerCount == 1) {
+                        val (screenWidth, screenHeight) = screenSize()
+                        layout.x = (event.rawX - dragOffsetX).toInt().coerceIn(0, (screenWidth - layout.width).coerceAtLeast(0))
+                        layout.y = (event.rawY - dragOffsetY).toInt().coerceIn(0, (screenHeight - layout.height).coerceAtLeast(0))
+                    }
                     runCatching { windowManager.updateViewLayout(view, layout) }
                     true
                 }
+                android.view.MotionEvent.ACTION_POINTER_UP -> {
+                    pinchStartDistance = 0f
+                    true
+                }
                 android.view.MotionEvent.ACTION_UP -> {
+                    pinchStartDistance = 0f
                     val (screenWidth, screenHeight) = screenSize()
                     val maxX = (screenWidth - layout.width).coerceAtLeast(1)
                     val maxY = (screenHeight - layout.height).coerceAtLeast(1)
                     getSharedPreferences("overlay_settings", MODE_PRIVATE).edit()
                         .putInt("img_${slot}_x", (layout.x * 100 / maxX).coerceIn(0, 100))
                         .putInt("img_${slot}_y", (layout.y * 100 / maxY).coerceIn(0, 100))
+                        .putInt("img_${slot}_w", (layout.width * 100 / screenWidth).coerceIn(5, 100))
+                        .putInt("img_${slot}_h", (layout.height * 100 / screenHeight).coerceIn(5, 60))
                         .apply()
                     true
                 }
+                android.view.MotionEvent.ACTION_CANCEL -> { pinchStartDistance = 0f; true }
                 else -> true
             }
         }

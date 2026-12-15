@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -22,6 +24,7 @@ import android.widget.TextView
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private val views = mutableListOf<View>()
+    private val scheduler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
@@ -31,7 +34,7 @@ class OverlayService : Service() {
         val color = prefs.getInt("color", 0xDD6545D8.toInt())
         val top = prefs.getString("top_text", "JONATHAN LIVE · FREE FIRE") ?: "JONATHAN LIVE"
         val bottom = prefs.getString("bottom_text", "SEGUIME PARA MÁS PARTIDAS 💜") ?: "SEGUIME"
-        addTextBanner("🔴 LIVE  •  $top", Gravity.TOP, color, 58)
+        if (top.isNotBlank()) addTextBanner("🔴 LIVE  •  $top", Gravity.TOP, color, 58)
         if (bottom.isNotBlank()) addTextBanner(bottom, Gravity.BOTTOM, color, 64)
 
         val metrics = resources.displayMetrics
@@ -43,8 +46,13 @@ class OverlayService : Service() {
             val yPct = prefs.getInt("img_${i}_y", 15 + (i - 1) * 12).coerceIn(0, 100)
             val wPct = prefs.getInt("img_${i}_w", 35).coerceIn(5, 100)
             val hPct = prefs.getInt("img_${i}_h", 18).coerceIn(5, 60)
-            addFloatingImage(uri, screenW * wPct / 100, screenH * hPct / 100,
+            val image = addFloatingImage(uri, screenW * wPct / 100, screenH * hPct / 100,
                 screenW * xPct / 100, screenH * yPct / 100)
+            if (prefs.getBoolean("img_${i}_schedule", false)) {
+                val showMs = prefs.getInt("img_${i}_show_min", 1).coerceIn(1, 60) * 60_000L
+                val hideMs = prefs.getInt("img_${i}_hide_min", 1).coerceIn(1, 60) * 60_000L
+                scheduleImage(image, showMs, hideMs)
+            }
         }
     }
 
@@ -93,7 +101,7 @@ class OverlayService : Service() {
         addView(banner, params)
     }
 
-    private fun addFloatingImage(uriString: String, width: Int, height: Int, x: Int, y: Int) {
+    private fun addFloatingImage(uriString: String, width: Int, height: Int, x: Int, y: Int): ImageView {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageURI(Uri.parse(uriString))
@@ -108,6 +116,19 @@ class OverlayService : Service() {
             this.y = y.coerceAtMost(resources.displayMetrics.heightPixels - dp(40f))
         }
         addView(image, params)
+        return image
+    }
+
+    private fun scheduleImage(image: ImageView, showMs: Long, hideMs: Long) {
+        val cycle = object : Runnable {
+            private var showing = true
+            override fun run() {
+                showing = !showing
+                image.visibility = if (showing) View.VISIBLE else View.INVISIBLE
+                scheduler.postDelayed(this, if (showing) showMs else hideMs)
+            }
+        }
+        scheduler.postDelayed(cycle, showMs)
     }
 
     private fun overlayParams(width: Int, height: Int) = WindowManager.LayoutParams(
@@ -125,6 +146,7 @@ class OverlayService : Service() {
     private fun dp(value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
     override fun onDestroy() {
+        scheduler.removeCallbacksAndMessages(null)
         views.forEach { view -> runCatching { windowManager.removeView(view) } }
         views.clear()
         super.onDestroy()

@@ -32,7 +32,7 @@ class OverlayService : Service() {
         startAsForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = getSharedPreferences("overlay_settings", MODE_PRIVATE)
-        val color = prefs.getInt("color", 0xDD6545D8.toInt())
+        val color = prefs.getInt("color", 0xDD6545D8.toInt()) or 0xFF000000.toInt()
         activeStyle = prefs.getInt("overlay_style", 0).coerceIn(0, 3)
         val top = prefs.getString("top_text", "") ?: ""
         val bottom = prefs.getString("bottom_text", "") ?: ""
@@ -44,10 +44,10 @@ class OverlayService : Service() {
         val screenH = metrics.heightPixels
         for (i in 1..3) {
             val uri = prefs.getString("image_uri_$i", null) ?: continue
-            val xPct = prefs.getInt("img_${i}_x", 5).coerceIn(0, 100)
-            val yPct = prefs.getInt("img_${i}_y", 15 + (i - 1) * 12).coerceIn(0, 100)
             val wPct = prefs.getInt("img_${i}_w", 35).coerceIn(5, 100)
             val hPct = prefs.getInt("img_${i}_h", 18).coerceIn(5, 60)
+            val xPct = prefs.getInt("img_${i}_x", 5).coerceIn(0, 100 - wPct)
+            val yPct = prefs.getInt("img_${i}_y", 15 + (i - 1) * 12).coerceIn(0, 100 - hPct)
             val image = addFloatingImage(uri, screenW * wPct / 100, screenH * hPct / 100,
                 screenW * xPct / 100, screenH * yPct / 100)
             if (prefs.getBoolean("img_${i}_schedule", false)) {
@@ -87,13 +87,13 @@ class OverlayService : Service() {
     private fun gamerBackground(color: Int, radius: Float = 16f) = GradientDrawable().apply {
         val accent = styleAccent()
         val dark = when (activeStyle) {
-            1 -> 0xF0062430.toInt()
-            2 -> 0xF0261024.toInt()
-            3 -> 0xF01A1238.toInt()
-            else -> 0xF012102B.toInt()
+            1 -> 0xFF062430.toInt()
+            2 -> 0xFF261024.toInt()
+            3 -> 0xFF1A1238.toInt()
+            else -> 0xFF12102B.toInt()
         }
         orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(dark, 0xF01B1740.toInt())
+        colors = intArrayOf(dark, 0xFF1B1740.toInt())
         cornerRadius = dp(radius).toFloat()
         setStroke(dp(if (activeStyle == 3) 1.5f else 2f), accent)
     }

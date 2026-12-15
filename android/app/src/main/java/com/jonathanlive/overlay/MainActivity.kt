@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -33,6 +34,7 @@ class MainActivity : Activity() {
     private val imageUris = arrayOfNulls<String>(3)
     private val labels = arrayOfNulls<TextView>(3)
     private val seekBars = Array(3) { mutableMapOf<String, SeekBar>() }
+    private val scheduleChecks = arrayOfNulls<CheckBox>(3)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +80,9 @@ class MainActivity : Activity() {
             setSingleLine(true)
         }
         content.addView(topText, fieldParams())
+        content.addView(actionButton("QUITAR TEXTO SUPERIOR") { topText.setText("") })
         content.addView(bottomText, fieldParams())
+        content.addView(actionButton("QUITAR TEXTO INFERIOR") { bottomText.setText("") })
 
         content.addView(sectionTitle("Imágenes (hasta 3)"))
         for (i in 0..2) addImageEditor(content, i, prefs)
@@ -142,28 +146,39 @@ class MainActivity : Activity() {
             preview.reloadImages()
             saveSettings()
         })
+        val schedule = CheckBox(this).apply {
+            text = "Programar aparición automática"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("img_${n}_schedule", false)
+            setOnCheckedChangeListener { _, _ -> saveSettings() }
+        }
+        scheduleChecks[index] = schedule
+        root.addView(schedule)
+        addSlider(root, index, "show", "Minutos visible", prefs.getInt("img_${n}_show_min", 1), 60, 1)
+        addSlider(root, index, "hide", "Minutos oculta", prefs.getInt("img_${n}_hide_min", 1), 60, 1)
         addSlider(root, index, "x", "Posición horizontal", prefs.getInt("img_${n}_x", 5), 100)
         addSlider(root, index, "y", "Posición vertical", prefs.getInt("img_${n}_y", 15 + index * 12), 100)
         addSlider(root, index, "w", "Ancho", prefs.getInt("img_${n}_w", 35), 100)
         addSlider(root, index, "h", "Alto", prefs.getInt("img_${n}_h", 18), 60)
     }
 
-    private fun addSlider(root: LinearLayout, index: Int, key: String, title: String, initial: Int, max: Int) {
+    private fun addSlider(root: LinearLayout, index: Int, key: String, title: String, initial: Int, max: Int, min: Int = 0) {
         val label = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f }
         root.addView(label)
         val bar = SeekBar(this).apply {
-            this.max = max
-            progress = initial.coerceIn(0, max)
+            this.max = max - min
+            progress = (initial - min).coerceIn(0, max - min)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    label.text = "$title: $progress%"
+                    val actual = progress + min
+                    label.text = if (key == "show" || key == "hide") "$title: $actual min" else "$title: $actual%"
                     preview.invalidate()
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) { saveSettings() }
             })
         }
-        label.text = "$title: ${bar.progress}%"
+        label.text = if (key == "show" || key == "hide") "$title: ${bar.progress + min} min" else "$title: ${bar.progress}%"
         seekBars[index][key] = bar
         root.addView(bar)
     }
@@ -195,12 +210,15 @@ class MainActivity : Activity() {
 
     private fun saveSettings() {
         val edit = getSharedPreferences("overlay_settings", MODE_PRIVATE).edit()
-            .putString("top_text", topText.text.toString().ifBlank { "JONATHAN LIVE" })
-            .putString("bottom_text", bottomText.text.toString().ifBlank { "SEGUIME PARA MÁS PARTIDAS" })
+            .putString("top_text", topText.text.toString())
+            .putString("bottom_text", bottomText.text.toString())
             .putInt("color", bannerColor)
         for (i in 0..2) {
             val n = i + 1
             edit.putString("image_uri_$n", imageUris[i])
+            edit.putBoolean("img_${n}_schedule", scheduleChecks[i]?.isChecked ?: false)
+            edit.putInt("img_${n}_show_min", (seekBars[i]["show"]?.progress ?: 0) + 1)
+            edit.putInt("img_${n}_hide_min", (seekBars[i]["hide"]?.progress ?: 0) + 1)
             edit.putInt("img_${n}_x", seekBars[i]["x"]?.progress ?: 5)
             edit.putInt("img_${n}_y", seekBars[i]["y"]?.progress ?: (15 + i * 12))
             edit.putInt("img_${n}_w", seekBars[i]["w"]?.progress ?: 35)

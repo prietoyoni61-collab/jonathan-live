@@ -42,18 +42,13 @@ class OverlayService : Service() {
         val metrics = resources.displayMetrics
         val screenW = metrics.widthPixels
         val screenH = metrics.heightPixels
-        // Full-screen gamer frame: MATCH_PARENT lets Android resize it automatically on rotation.
-        addView(GamerFrameView(), overlayParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT
-        ).apply { gravity = Gravity.TOP or Gravity.LEFT })
         for (i in 1..3) {
             val uri = prefs.getString("image_uri_$i", null) ?: continue
             val wPct = prefs.getInt("img_${i}_w", 35).coerceIn(5, 100)
             val hPct = prefs.getInt("img_${i}_h", 18).coerceIn(5, 60)
             val xPct = prefs.getInt("img_${i}_x", 5).coerceIn(0, 100 - wPct)
             val yPct = prefs.getInt("img_${i}_y", 15 + (i - 1) * 12).coerceIn(0, 100 - hPct)
-            val image = addFloatingImage(uri, screenW * wPct / 100, screenH * hPct / 100,
+            val image = addFloatingImage(i, uri, screenW * wPct / 100, screenH * hPct / 100,
                 screenW * xPct / 100, screenH * yPct / 100)
             if (prefs.getBoolean("img_${i}_schedule", false)) {
                 val showMs = prefs.getInt("img_${i}_show_min", 1).coerceIn(1, 60) * 60_000L
@@ -103,41 +98,6 @@ class OverlayService : Service() {
         setStroke(dp(if (activeStyle == 3) 1.5f else 2f), accent)
     }
 
-    private inner class GamerFrameView : View(this@OverlayService) {
-        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-        }
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            super.onDraw(canvas)
-            val inset = dp(7f).toFloat()
-            val corner = dp(34f).toFloat()
-            val accent = styleAccent()
-            // A crisp double neon border with open corners keeps the game visible.
-            line.color = accent
-            line.strokeWidth = dp(2.4f).toFloat()
-            line.alpha = 245
-            line.setShadowLayer(dp(7f).toFloat(), 0f, 0f, accent)
-            val right = width - inset
-            val bottom = height - inset
-            canvas.drawLine(inset, inset, inset + corner, inset, line)
-            canvas.drawLine(inset, inset, inset, inset + corner, line)
-            canvas.drawLine(right - corner, inset, right, inset, line)
-            canvas.drawLine(right, inset, right, inset + corner, line)
-            canvas.drawLine(inset, bottom - corner, inset, bottom, line)
-            canvas.drawLine(inset, bottom, inset + corner, bottom, line)
-            canvas.drawLine(right - corner, bottom, right, bottom, line)
-            canvas.drawLine(right, bottom - corner, right, bottom, line)
-            line.clearShadowLayer()
-            line.strokeWidth = dp(1f).toFloat()
-            line.alpha = 120
-            val inner = dp(12f).toFloat()
-            canvas.drawRoundRect(inset + inner, inset + inner, right - inner, bottom - inner,
-                dp(12f).toFloat(), dp(12f).toFloat(), line)
-        }
-    }
-
     private fun addTextBanner(label: String, verticalGravity: Int, color: Int, heightDp: Int) {
         val banner = TextView(this).apply {
             text = label
@@ -158,7 +118,7 @@ class OverlayService : Service() {
         addView(banner, params)
     }
 
-    private fun addFloatingImage(uriString: String, width: Int, height: Int, x: Int, y: Int): ImageView {
+    private fun addFloatingImage(slot: Int, uriString: String, width: Int, height: Int, x: Int, y: Int): ImageView {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageURI(Uri.parse(uriString))
@@ -167,10 +127,41 @@ class OverlayService : Service() {
             setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
             elevation = dp(12f).toFloat()
         }
-        val params = overlayParams(width.coerceAtLeast(dp(40f)), height.coerceAtLeast(dp(40f))).apply {
+        val safeWidth = width.coerceAtLeast(dp(40f))
+        val safeHeight = height.coerceAtLeast(dp(40f))
+        val params = touchableOverlayParams(safeWidth, safeHeight).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            this.x = x.coerceAtMost(resources.displayMetrics.widthPixels - dp(40f))
-            this.y = y.coerceAtMost(resources.displayMetrics.heightPixels - dp(40f))
+            this.x = x.coerceIn(0, (resources.displayMetrics.widthPixels - safeWidth).coerceAtLeast(0))
+            this.y = y.coerceIn(0, (resources.displayMetrics.heightPixels - safeHeight).coerceAtLeast(0))
+        }
+        image.setOnTouchListener { view, event ->
+            val layout = view.layoutParams as WindowManager.LayoutParams
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    view.tag = floatArrayOf(event.rawX - layout.x, event.rawY - layout.y)
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val offset = view.tag as? FloatArray ?: floatArrayOf(0f, 0f)
+                    val maxX = (resources.displayMetrics.widthPixels - layout.width).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - layout.height).coerceAtLeast(0)
+                    layout.x = (event.rawX - offset[0]).toInt().coerceIn(0, maxX)
+                    layout.y = (event.rawY - offset[1]).toInt().coerceIn(0, maxY)
+                    runCatching { windowManager.updateViewLayout(view, layout) }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val metrics = resources.displayMetrics
+                    val maxX = (metrics.widthPixels - layout.width).coerceAtLeast(1)
+                    val maxY = (metrics.heightPixels - layout.height).coerceAtLeast(1)
+                    getSharedPreferences("overlay_settings", MODE_PRIVATE).edit()
+                        .putInt("img_${slot}_x", (layout.x * 100 / maxX).coerceIn(0, 100))
+                        .putInt("img_${slot}_y", (layout.y * 100 / maxY).coerceIn(0, 100))
+                        .apply()
+                    true
+                }
+                else -> true
+            }
         }
         addView(image, params)
         return image
@@ -187,6 +178,13 @@ class OverlayService : Service() {
         }
         scheduler.postDelayed(cycle, showMs)
     }
+
+    private fun touchableOverlayParams(width: Int, height: Int) = WindowManager.LayoutParams(
+        width, height,
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    )
 
     private fun overlayParams(width: Int, height: Int) = WindowManager.LayoutParams(
         width, height,

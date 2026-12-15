@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var bottomText: EditText
     private lateinit var preview: TouchPreview
     private var bannerColor: Int = 0xDD6545D8.toInt()
+    private var overlayStyle: Int = 0
     private val imageUris = arrayOfNulls<String>(3)
     private val labels = arrayOfNulls<TextView>(3)
     private val seekBars = Array(3) { mutableMapOf<String, SeekBar>() }
@@ -40,13 +41,14 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("overlay_settings", MODE_PRIVATE)
         bannerColor = prefs.getInt("color", bannerColor)
+        overlayStyle = prefs.getInt("overlay_style", 0)
         for (i in 0..2) imageUris[i] = prefs.getString("image_uri_${i + 1}", null)
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(20, 24, 20, 28)
-            setBackgroundColor(0xFF100F25.toInt())
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF090B20.toInt(), 0xFF171044.toInt(), 0xFF071C31.toInt()))
         }
         content.addView(TextView(this).apply {
             text = "JONATHAN LIVE"
@@ -54,13 +56,13 @@ class MainActivity : Activity() {
             setTextColor(0xFF9C85FF.toInt())
         })
         content.addView(TextView(this).apply {
-            text = "Editor táctil gamer"
+            text = "TU PERFIL GAMER  ·  OVERLAYS PERSONALIZABLES"
             textSize = 15f
             setTextColor(Color.WHITE)
             setPadding(0, 8, 0, 8)
         })
         content.addView(TextView(this).apply {
-            text = "Arrastrá una imagen para moverla · Usá dos dedos para cambiar su tamaño"
+            text = "Elegí un estilo, agregá tus imágenes y armá tu pantalla a tu manera."
             textSize = 13f
             setTextColor(0xFFD1CBE8.toInt())
             setPadding(0, 0, 0, 10)
@@ -71,23 +73,35 @@ class MainActivity : Activity() {
 
         topText = EditText(this).apply {
             hint = "Texto del banner superior"
-            setText(prefs.getString("top_text", "🔥 JONATHAN LIVE · FREE FIRE"))
+            setText(prefs.getString("top_text", "").orEmpty().let { if (it == "🔥 JONATHAN LIVE · FREE FIRE") "" else it })
             setSingleLine(true)
         }
         bottomText = EditText(this).apply {
             hint = "Texto del banner inferior"
-            setText(prefs.getString("bottom_text", "SEGUIME PARA MÁS PARTIDAS 💜"))
+            setText(prefs.getString("bottom_text", "").orEmpty().let { if (it == "SEGUIME PARA MÁS PARTIDAS 💜") "" else it })
             setSingleLine(true)
         }
+        content.addView(sectionTitle("TEXTO SUPERIOR · OPCIONAL"))
         content.addView(topText, fieldParams())
         content.addView(actionButton("QUITAR TEXTO SUPERIOR") { topText.setText("") })
+        content.addView(sectionTitle("TEXTO INFERIOR · OPCIONAL"))
         content.addView(bottomText, fieldParams())
         content.addView(actionButton("QUITAR TEXTO INFERIOR") { bottomText.setText("") })
 
-        content.addView(sectionTitle("Imágenes (hasta 3)"))
+        content.addView(sectionTitle("ESTILO DE TUS OVERLAYS"))
+        val styles = listOf("NEÓN", "CYBER", "GLITCH", "HOLO")
+        styles.forEachIndexed { index, name ->
+            content.addView(actionButton(if (overlayStyle == index) "✓ $name" else name) {
+                overlayStyle = index
+                saveSettings()
+                Toast.makeText(this, "Estilo $name seleccionado", Toast.LENGTH_SHORT).show()
+            })
+        }
+
+        content.addView(sectionTitle("TUS IMÁGENES · HASTA 3"))
         for (i in 0..2) addImageEditor(content, i, prefs)
 
-        content.addView(sectionTitle("Colores gamer"))
+        content.addView(sectionTitle("COLORES GAMER"))
         val palette = listOf(
             "VIOLETA" to 0xDD6545D8.toInt(), "AZUL" to 0xDD1769AA.toInt(),
             "ROSA" to 0xDDC13D85.toInt(), "CIAN" to 0xDD00AFC8.toInt(),
@@ -213,6 +227,7 @@ class MainActivity : Activity() {
             .putString("top_text", topText.text.toString())
             .putString("bottom_text", bottomText.text.toString())
             .putInt("color", bannerColor)
+            .putInt("overlay_style", overlayStyle)
         for (i in 0..2) {
             val n = i + 1
             edit.putString("image_uri_$n", imageUris[i])
@@ -261,11 +276,11 @@ class MainActivity : Activity() {
             canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), dp(16).toFloat(), dp(16).toFloat(), bg)
             val topRect = RectF(dp(8).toFloat(), dp(8).toFloat(), width - dp(8).toFloat(), dp(43).toFloat())
             box.color = bannerColor
-            canvas.drawRoundRect(topRect, dp(8).toFloat(), dp(8).toFloat(), box)
-            canvas.drawText("🔴 LIVE  •  ${topText.text}", dp(16).toFloat(), dp(30).toFloat(), textPaint)
+            if (topText.text.isNotBlank()) canvas.drawRoundRect(topRect, dp(8).toFloat(), dp(8).toFloat(), box)
+            if (topText.text.isNotBlank()) canvas.drawText(topText.text.toString().take(34), dp(16).toFloat(), dp(30).toFloat(), textPaint)
             val bottomRect = RectF(dp(8).toFloat(), height - dp(43).toFloat(), width - dp(8).toFloat(), height - dp(8).toFloat())
-            canvas.drawRoundRect(bottomRect, dp(8).toFloat(), dp(8).toFloat(), box)
-            canvas.drawText(bottomText.text.toString().take(34), dp(16).toFloat(), height - dp(22).toFloat(), textPaint)
+            if (bottomText.text.isNotBlank()) canvas.drawRoundRect(bottomRect, dp(8).toFloat(), dp(8).toFloat(), box)
+            if (bottomText.text.isNotBlank()) canvas.drawText(bottomText.text.toString().take(34), dp(16).toFloat(), height - dp(22).toFloat(), textPaint)
             for (i in 0..2) {
                 val x = seekBars.getOrNull(i)?.get("x")?.progress ?: 5
                 val y = seekBars.getOrNull(i)?.get("y")?.progress ?: (15 + i * 12)

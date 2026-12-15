@@ -280,7 +280,6 @@ class MainActivity : Activity() {
     private inner class TouchPreview : View(this@MainActivity) {
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF080817.toInt() }
         private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF17142B.toInt() }
-        private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat(); color = 0xFF9C85FF.toInt() }
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = dp(12).toFloat(); isFakeBoldText = true }
         private val bitmaps = arrayOfNulls<Bitmap>(3)
         private var selected = -1
@@ -325,7 +324,6 @@ class MainActivity : Activity() {
                 val safeY = y.coerceIn(0, 100 - h.coerceIn(5, 60))
                 val rect = RectF(width * safeX / 100f, height * safeY / 100f, width * (safeX + w) / 100f, height * (safeY + h) / 100f)
                 bitmaps[i]?.let { canvas.drawBitmap(it, null, rect, Paint(Paint.ANTI_ALIAS_FLAG)) }
-                if (selected == i) canvas.drawRoundRect(rect, dp(5).toFloat(), dp(5).toFloat(), border)
             }
             if (imageUris.all { it == null }) {
                 textPaint.textSize = dp(13).toFloat()

@@ -315,7 +315,9 @@ class MainActivity : Activity() {
                 val w = seekBars.getOrNull(i)?.get("w")?.progress ?: 35
                 val h = seekBars.getOrNull(i)?.get("h")?.progress ?: 18
                 if (imageUris[i] == null) continue
-                val rect = RectF(width * x / 100f, height * y / 100f, width * (x + w) / 100f, height * (y + h) / 100f)
+                val safeX = x.coerceIn(0, 100 - w.coerceIn(5, 100))
+                val safeY = y.coerceIn(0, 100 - h.coerceIn(5, 60))
+                val rect = RectF(width * safeX / 100f, height * safeY / 100f, width * (safeX + w) / 100f, height * (safeY + h) / 100f)
                 bitmaps[i]?.let { canvas.drawBitmap(it, null, rect, Paint(Paint.ANTI_ALIAS_FLAG)) }
                 if (selected == i) canvas.drawRoundRect(rect, dp(5).toFloat(), dp(5).toFloat(), border)
             }
@@ -359,8 +361,11 @@ class MainActivity : Activity() {
                         val dy = ((event.y - lastY) / height * 100).toInt()
                         val xBar = seekBars[selected]["x"]
                         val yBar = seekBars[selected]["y"]
-                        xBar?.progress = ((xBar?.progress ?: 0) + dx).coerceIn(0, 100)
-                        yBar?.progress = ((yBar?.progress ?: 0) + dy).coerceIn(0, 100)
+                        val wPct = seekBars[selected]["w"]?.progress ?: 35
+                        val hPct = seekBars[selected]["h"]?.progress ?: 18
+                        // Keep the complete image inside the preview, including all four screen edges.
+                        xBar?.progress = ((xBar?.progress ?: 0) + dx).coerceIn(0, 100 - wPct.coerceIn(5, 100))
+                        yBar?.progress = ((yBar?.progress ?: 0) + dy).coerceIn(0, 100 - hPct.coerceIn(5, 60))
                         lastX = event.x; lastY = event.y
                     }
                     invalidate()

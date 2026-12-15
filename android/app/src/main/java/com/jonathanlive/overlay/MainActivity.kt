@@ -299,6 +299,12 @@ class MainActivity : Activity() {
             invalidate()
         }
 
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
+            val desiredHeight = (availableWidth * 9f / 16f).toInt()
+            setMeasuredDimension(availableWidth, resolveSize(desiredHeight, heightMeasureSpec))
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), dp(16).toFloat(), dp(16).toFloat(), bg)

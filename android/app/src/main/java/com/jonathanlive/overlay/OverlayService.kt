@@ -123,12 +123,13 @@ class OverlayService : Service() {
 
     private fun addFloatingImage(slot: Int, uriString: String, width: Int, height: Int, x: Int, y: Int): ImageView {
         val image = ImageView(this).apply {
+            // Imagen original completa, sin marco, fondo, esquinas ni relleno.
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageURI(Uri.parse(uriString))
             contentDescription = "Imagen flotante personalizable"
-            background = gamerBackground(styleAccent(), 12f)
-            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
-            elevation = dp(12f).toFloat()
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(0, 0, 0, 0)
+            elevation = 0f
         }
         val safeWidth = width.coerceAtLeast(dp(40f))
         val safeHeight = height.coerceAtLeast(dp(40f))

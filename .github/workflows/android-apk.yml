@@ -29,3 +29,5 @@ jobs:
         with:
           name: JONATHAN-LIVE-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+# Rebuild launcher icon after manifest resource adjustment.

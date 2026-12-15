@@ -31,11 +31,21 @@ class OverlayService : Service() {
         val color = prefs.getInt("color", 0xDD6545D8.toInt())
         val top = prefs.getString("top_text", "JONATHAN LIVE · FREE FIRE") ?: "JONATHAN LIVE"
         val bottom = prefs.getString("bottom_text", "SEGUIME PARA MÁS PARTIDAS 💜") ?: "SEGUIME"
-        val imageUri = prefs.getString("bottom_image_uri", null)
-
         addTextBanner("🔴 LIVE  •  $top", Gravity.TOP, color, 58)
-        if (!imageUri.isNullOrBlank()) addImageBanner(imageUri, bottom, color)
-        else addTextBanner(bottom, Gravity.BOTTOM, color, 64)
+        if (bottom.isNotBlank()) addTextBanner(bottom, Gravity.BOTTOM, color, 64)
+
+        val metrics = resources.displayMetrics
+        val screenW = metrics.widthPixels
+        val screenH = metrics.heightPixels
+        for (i in 1..3) {
+            val uri = prefs.getString("image_uri_$i", null) ?: continue
+            val xPct = prefs.getInt("img_${i}_x", 5).coerceIn(0, 100)
+            val yPct = prefs.getInt("img_${i}_y", 15 + (i - 1) * 12).coerceIn(0, 100)
+            val wPct = prefs.getInt("img_${i}_w", 35).coerceIn(5, 100)
+            val hPct = prefs.getInt("img_${i}_h", 18).coerceIn(5, 60)
+            addFloatingImage(uri, screenW * wPct / 100, screenH * hPct / 100,
+                screenW * xPct / 100, screenH * yPct / 100)
+        }
     }
 
     private fun startAsForeground() {
@@ -45,28 +55,22 @@ class OverlayService : Service() {
             manager.createNotificationChannel(NotificationChannel(channelId, "Banners flotantes", NotificationManager.IMPORTANCE_LOW))
         }
         val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, channelId)
-                .setContentTitle("JONATHAN LIVE está activo")
-                .setContentText("Overlay gamer activo sobre tus aplicaciones")
-                .setSmallIcon(android.R.drawable.ic_menu_view)
-                .build()
+            Notification.Builder(this, channelId).setContentTitle("JONATHAN LIVE está activo")
+                .setContentText("Tus banners e imágenes están activos")
+                .setSmallIcon(android.R.drawable.ic_menu_view).build()
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this)
-                .setContentTitle("JONATHAN LIVE está activo")
-                .setContentText("Overlay gamer activo sobre tus aplicaciones")
-                .setSmallIcon(android.R.drawable.ic_menu_view)
-                .build()
+            Notification.Builder(this).setContentTitle("JONATHAN LIVE está activo")
+                .setContentText("Tus banners e imágenes están activos")
+                .setSmallIcon(android.R.drawable.ic_menu_view).build()
         }
         startForeground(7, notification)
     }
 
-    private fun gamerBackground(color: Int, radius: Float = 16f): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(0xF012102B.toInt())
-            cornerRadius = dp(radius).toFloat()
-            setStroke(dp(2f), color or 0xFF000000.toInt())
-        }
+    private fun gamerBackground(color: Int, radius: Float = 16f) = GradientDrawable().apply {
+        setColor(0xF012102B.toInt())
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(2f), color or 0xFF000000.toInt())
     }
 
     private fun addTextBanner(label: String, verticalGravity: Int, color: Int, heightDp: Int) {
@@ -82,71 +86,48 @@ class OverlayService : Service() {
             elevation = dp(10f).toFloat()
             maxLines = 2
         }
-        addOverlayView(banner, verticalGravity, dp(heightDp.toFloat()))
-    }
-
-    private fun addImageBanner(uriString: String, caption: String, color: Int) {
-        val frame = FrameLayout(this).apply {
-            background = gamerBackground(color, 18f)
-            clipToOutline = true
-            elevation = dp(10f).toFloat()
-        }
-        val image = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageURI(Uri.parse(uriString))
-            contentDescription = "Imagen del banner inferior"
-        }
-        frame.addView(image, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        if (caption.isNotBlank()) {
-            val label = TextView(this).apply {
-                text = caption
-                textSize = 12f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                setBackgroundColor(0xB8000000.toInt())
-                gravity = Gravity.CENTER
-                setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
-                maxLines = 1
-            }
-            frame.addView(label, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-            ))
-        }
-        addOverlayView(frame, Gravity.BOTTOM, dp(126f))
-    }
-
-    private fun addOverlayView(view: View, verticalGravity: Int, height: Int) {
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            height,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
+        val params = overlayParams(WindowManager.LayoutParams.MATCH_PARENT, dp(heightDp.toFloat())).apply {
             gravity = verticalGravity or Gravity.CENTER_HORIZONTAL
-            if (verticalGravity == Gravity.TOP) y = dp(28f)
-            else y = dp(24f)
+            y = if (verticalGravity == Gravity.TOP) dp(28f) else dp(24f)
         }
+        addView(banner, params)
+    }
+
+    private fun addFloatingImage(uriString: String, width: Int, height: Int, x: Int, y: Int) {
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageURI(Uri.parse(uriString))
+            contentDescription = "Imagen flotante personalizable"
+            background = gamerBackground(0xFF8D65FF.toInt(), 12f)
+            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+            elevation = dp(12f).toFloat()
+        }
+        val params = overlayParams(width.coerceAtLeast(dp(40f)), height.coerceAtLeast(dp(40f))).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            this.x = x.coerceAtMost(resources.displayMetrics.widthPixels - dp(40f))
+            this.y = y.coerceAtMost(resources.displayMetrics.heightPixels - dp(40f))
+        }
+        addView(image, params)
+    }
+
+    private fun overlayParams(width: Int, height: Int) = WindowManager.LayoutParams(
+        width, height,
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    )
+
+    private fun addView(view: View, params: WindowManager.LayoutParams) {
         windowManager.addView(view, params)
         views.add(view)
     }
 
-    private fun dp(value: Float): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics
-    ).toInt()
-
+    private fun dp(value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
-
     override fun onDestroy() {
         views.forEach { view -> runCatching { windowManager.removeView(view) } }
         views.clear()
         super.onDestroy()
     }
-
     override fun onBind(intent: Intent?): IBinder? = null
 }

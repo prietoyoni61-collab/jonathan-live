@@ -64,7 +64,7 @@ class OverlayService : Service() {
     private fun gamerBackground(color: Int, radius: Float = 16f): GradientDrawable {
         return GradientDrawable().apply {
             setColor(0xF012102B.toInt())
-            cornerRadius = dp(radius)
+            cornerRadius = dp(radius).toFloat()
             setStroke(dp(2f), color or 0xFF000000.toInt())
         }
     }

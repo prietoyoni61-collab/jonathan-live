@@ -21,8 +21,12 @@ class OverlayService : Service() {
         super.onCreate()
         startAsForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        addBanner("🔥 JONATHAN LIVE · FREE FIRE", Gravity.TOP)
-        addBanner("SEGUIME PARA MÁS PARTIDAS 💜", Gravity.BOTTOM)
+        val prefs = getSharedPreferences("overlay_settings", MODE_PRIVATE)
+        val color = prefs.getInt("color", 0xDD6545D8.toInt())
+        val top = prefs.getString("top_text", "🔥 JONATHAN LIVE · FREE FIRE") ?: "JONATHAN LIVE"
+        val bottom = prefs.getString("bottom_text", "SEGUIME PARA MÁS PARTIDAS 💜") ?: "SEGUIME"
+        addBanner(top, Gravity.TOP, color)
+        addBanner(bottom, Gravity.BOTTOM, color)
     }
 
     private fun startAsForeground() {
@@ -48,12 +52,12 @@ class OverlayService : Service() {
         startForeground(7, notification)
     }
 
-    private fun addBanner(label: String, verticalGravity: Int) {
+    private fun addBanner(label: String, verticalGravity: Int, color: Int) {
         val banner = TextView(this).apply {
             text = label
             textSize = 14f
             setTextColor(Color.WHITE)
-            setBackgroundColor(0xDD6545D8.toInt())
+            setBackgroundColor(color)
             gravity = Gravity.CENTER
             setPadding(14, 14, 14, 14)
             elevation = 12f

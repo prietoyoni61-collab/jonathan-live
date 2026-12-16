@@ -95,6 +95,9 @@ export default function Home() {
     setExporting(true); setProgress(0); setMessage("Preparando exportación… mantené la aplicación abierta.");
     const width = 720, height = 1280, fps = 30;
     const frameCount = Math.max(1, Math.ceil((end-start)*fps));
+    const previousTime = video.currentTime;
+    const previousRate = video.playbackRate;
+    const wasPaused = video.paused;
     try {
       let audio: AudioBuffer | undefined;
       const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -113,14 +116,38 @@ export default function Home() {
           await audioContext.close();
         } catch { setMessage("No se pudo leer el audio; voy a exportar el video sin sonido."); }
       }
+      // Seek only once, then read decoded frames in sequence. Repeated per-frame
+      // seeks force the phone to restart decoding hundreds of times.
+      video.pause();
+      video.currentTime = start;
+      await new Promise<void>(resolve => video.addEventListener("seeked", () => resolve(), { once: true }));
+      video.playbackRate = 1;
+      await video.play();
+      let lastPresentedTime = start - 1;
+      const waitForPresentedFrame = async (target: number) => {
+        const frameVideo = video as HTMLVideoElement & {
+          requestVideoFrameCallback?: (callback: (now: number, metadata: { mediaTime: number }) => void) => number;
+        };
+        if (frameVideo.requestVideoFrameCallback) {
+          while (lastPresentedTime + 0.0005 < target) {
+            await new Promise<void>(resolve => {
+              frameVideo.requestVideoFrameCallback!((_now, metadata) => {
+                lastPresentedTime = metadata.mediaTime;
+                resolve();
+              });
+            });
+          }
+        } else {
+          while (video.currentTime + 0.0005 < target) {
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+          }
+        }
+      };
       const result = await encodeCanvasVideo({ width, height, fps, frameCount, audio,
         onProgress: p => setProgress(Math.round(p*100)),
         drawFrame: async (ctx, frame) => {
           const t = start + frame/fps;
-          if (Math.abs(video.currentTime-t) > .015) {
-            video.currentTime = t;
-            await new Promise<void>(resolve => video.addEventListener("seeked", () => resolve(), { once: true }));
-          }
+          await waitForPresentedFrame(t);
           const vw=video.videoWidth, vh=video.videoHeight;
           const scale=Math.max(width/vw,height/vh), sw=width/scale, sh=height/scale;
           const sx=(vw-sw)/2, sy=(vh-sh)/2;
@@ -132,7 +159,13 @@ export default function Home() {
       const a=document.createElement("a"); a.href=URL.createObjectURL(result.blob); a.download=`free-fire-clip-${Date.now()}.${result.extension}`; a.click(); URL.revokeObjectURL(a.href);
       setMessage(result.extension === "mp4" ? "¡Clip MP4 exportado! El archivo original sigue intacto." : "Tu navegador exportó WebM porque no ofrece codificación MP4. El original sigue intacto.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo exportar el clip."); }
-    finally { setExporting(false); }
+    finally {
+      video.pause();
+      video.playbackRate = previousRate;
+      video.currentTime = previousTime;
+      if (!wasPaused) { try { await video.play(); } catch { /* El usuario puede reanudar manualmente. */ } }
+      setExporting(false);
+    }
   };
 
   return <main className={styles.app}>

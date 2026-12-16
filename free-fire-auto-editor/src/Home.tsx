@@ -72,21 +72,15 @@ export default function Home() {
   const exportMontage = async (clips: Moment[]) => {
     if (!file || clips.length === 0) throw new Error('No se encontraron clips para montar.');
     if (!Capacitor.isNativePlatform()) throw new Error('La exportación automática del montaje está disponible en la APK Android.');
-    setExporting(true); setProgress(0); setMessage('Preparando todos los recortes automáticamente…');
+    setExporting(true); setProgress(0); setMessage('Creando el montaje con el video ya cargado…');
     try {
-    await NativeExport.beginUpload();
-    const chunkSize = 1024 * 1024;
-    for (let offset = 0; offset < file.size; offset += chunkSize) {
-      const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
-      let binary = ''; for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-      await NativeExport.appendUploadChunk({ data: btoa(binary) });
-      setProgress(Math.min(20, Math.round(((offset + bytes.length) / file.size) * 20)));
-    }
+    // The analysis phase already copied the complete source video into the native cache.
+    // Re-uploading it here doubled the wait time for every automatic montage.
     const clipsJson = JSON.stringify(clips.map(m => ({ startMs: Math.round(m.start * 1000), endMs: Math.round(m.end * 1000) })));
     setMessage('Uniendo ' + clips.length + ' clips y aplicando la mejora visual…');
     await new Promise<void>(async (resolve, reject) => {
       const listener = await NativeExport.addListener('exportEvent', event => {
-        if (event.type === 'progress') setProgress(20 + Math.round(event.progress * 0.8));
+        if (event.type === 'progress') setProgress(25 + Math.round(event.progress * 0.75));
         if (event.type === 'completed') { setProgress(100); setMessage('¡Montaje terminado! Se guardó en Movies / FF Auto Editor.'); listener.remove(); resolve(); }
         if (event.type === 'error') { listener.remove(); reject(new Error(event.error || 'No se pudo crear el montaje.')); }
       });

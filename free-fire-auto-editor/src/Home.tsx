@@ -75,7 +75,7 @@ export default function Home() {
     setExporting(true); setProgress(0); setMessage('Preparando todos los recortes automáticamente…');
     try {
     await NativeExport.beginUpload();
-    const chunkSize = 256 * 1024;
+    const chunkSize = 1024 * 1024;
     for (let offset = 0; offset < file.size; offset += chunkSize) {
       const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
       let binary = ''; for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
@@ -102,7 +102,7 @@ export default function Home() {
     setMessage("Preparando el video para reconocer derribos y eliminaciones…");
     try {
       await NativeExport.beginUpload();
-      const chunkSize = 256 * 1024;
+      const chunkSize = 1024 * 1024;
       for (let offset = 0; offset < file.size; offset += chunkSize) {
         const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
         let binary = ""; for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
@@ -157,7 +157,7 @@ export default function Home() {
       if (Capacitor.isNativePlatform()) {
         setMessage("Preparando el video para el motor nativo de Android…");
         await NativeExport.beginUpload();
-        const chunkSize = 256 * 1024;
+        const chunkSize = 1024 * 1024;
         for (let offset = 0; offset < file.size; offset += chunkSize) {
           const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
           let binary = "";

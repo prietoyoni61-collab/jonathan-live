@@ -8,7 +8,7 @@ type NativeExportEvent = { type: "progress" | "completed" | "error"; progress: n
 type NativeExportPlugin = {
   beginUpload(): Promise<void>;
   appendUploadChunk(options: { data: string }): Promise<void>;
-  startExport(options: { startMs: number; endMs: number }): Promise<void>;
+  startMontage(options: { clipsJson: string }): Promise<void>;
   addListener(eventName: "exportEvent", listener: (event: NativeExportEvent) => void): Promise<{ remove(): Promise<void> }>;
 };
 const NativeExport = registerPlugin<NativeExportPlugin>("NativeExport");
@@ -67,6 +67,30 @@ export default function Home() {
     setMessage("Video cargado. Ya podés analizar los momentos destacados.");
   };
 
+  const exportMontage = async (clips: Moment[]) => {
+    if (!file || clips.length === 0) throw new Error('No se encontraron clips para montar.');
+    if (!Capacitor.isNativePlatform()) throw new Error('La exportación automática del montaje está disponible en la APK Android.');
+    setExporting(true); setProgress(0); setMessage('Preparando todos los recortes automáticamente…');
+    await NativeExport.beginUpload();
+    const chunkSize = 256 * 1024;
+    for (let offset = 0; offset < file.size; offset += chunkSize) {
+      const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+      let binary = ''; for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      await NativeExport.appendUploadChunk({ data: btoa(binary) });
+      setProgress(Math.min(20, Math.round(((offset + bytes.length) / file.size) * 20)));
+    }
+    const clipsJson = JSON.stringify(clips.map(m => ({ startMs: Math.round(m.start * 1000), endMs: Math.round(m.end * 1000) })));
+    setMessage('Uniendo ' + clips.length + ' clips y aplicando la mejora visual…');
+    await new Promise<void>(async (resolve, reject) => {
+      const listener = await NativeExport.addListener('exportEvent', event => {
+        if (event.type === 'progress') setProgress(20 + Math.round(event.progress * 0.8));
+        if (event.type === 'completed') { setProgress(100); setMessage('¡Montaje terminado! Se guardó en Movies / FF Auto Editor.'); listener.remove(); resolve(); }
+        if (event.type === 'error') { listener.remove(); reject(new Error(event.error || 'No se pudo crear el montaje.')); }
+      });
+      try { await NativeExport.startMontage({ clipsJson }); }
+      catch (error) { await listener.remove(); reject(error); }
+    });
+  };
   const analyze = async () => {
     const video = videoRef.current;
     if (!video || !duration) return;
@@ -156,7 +180,8 @@ export default function Home() {
       setMoments(found); setSelected(0);
       if (found.length) {
         setStart(found[0].start); setEnd(found[0].end);
-        setMessage("Encontramos " + found.length + " posibles clips independientes. Cada uno conserva hasta 3,2 s antes de la señal y 2,2 s después, con un máximo aproximado de 12 s. La detección visual es orientativa y puede necesitar calibración.");
+        setMessage('Detectamos ' + found.length + ' posibles jugadas. Preparando el montaje automáticamente…');
+        await exportMontage(found);
       } else {
         setMessage("No aparecieron señales claras en el registro de bajas. El detector todavía puede necesitar calibración según la posición del HUD de tu partida.");
       }
@@ -286,33 +311,16 @@ export default function Home() {
   };
 
   return <main className={styles.app}>
-    <header className={styles.header}><div className={styles.brand}><div className={styles.logo}>FF</div><div><span className={styles.kicker}>CREATOR STUDIO</span><h1>FREE FIRE <b>AUTO EDITOR</b></h1></div></div><span className={styles.version}>BETA · 01</span></header>
-    <section className={styles.hero}><div><p className={styles.eyebrow}>TU PARTIDA, TUS MEJORES MOMENTOS</p><h2>Convertí tus <em>kills</em><br/>en clips épicos.</h2><p className={styles.sub}>Detectá posibles jugadas, conservá el inicio y el final de la eliminación y mejorá la imagen automáticamente.</p></div><div className={styles.heroMark}>✦</div></section>
+    <header className={styles.header}><div className={styles.brand}><div className={styles.logo}>FF</div><div><span className={styles.kicker}>CREATOR STUDIO</span><h1>FF <b>AUTO EDITOR</b></h1></div></div><span className={styles.version}>AUTO</span></header>
+    <section className={styles.hero}><div><p className={styles.eyebrow}>EDICIÓN AUTOMÁTICA</p><h2>Tu partida.<br/><em>Un montaje listo.</em></h2><p className={styles.sub}>Elegí el video y nosotros hacemos el resto.</p></div><div className={styles.heroMark}>✦</div></section>
     <section className={styles.panel}>
-      <div className={styles.sectionHead}><div><span className={styles.step}>01 / IMPORTAR</span><h3>Tu video de partida</h3></div><span className={styles.status}>{file ? "VIDEO CARGADO" : "ESPERANDO VIDEO"}</span></div>
-      <label className={styles.drop}><input type="file" accept="video/*" onChange={e=>importFile(e.target.files?.[0])}/><span className={styles.uploadIcon}>＋</span><strong>{file ? file.name : "Elegí un video"}</strong><small>{file ? `${(file.size/1024/1024).toFixed(1)} MB · ${fmt(duration)}` : "MP4, MOV o WebM · desde tu dispositivo"}</small></label>
+      <div className={styles.sectionHead}><div><span className={styles.step}>ÚNICO PASO</span><h3>Seleccioná tu partida</h3></div><span className={styles.status}>{file ? 'VIDEO LISTO' : 'SIN VIDEO'}</span></div>
+      <label className={styles.drop}><input type="file" accept="video/*" onChange={e=>importFile(e.target.files?.[0])}/><span className={styles.uploadIcon}>＋</span><strong>{file ? file.name : 'Elegir video'}</strong><small>{file ? (file.size/1024/1024).toFixed(1)+' MB · '+fmt(duration) : 'Tocá acá para seleccionar tu partida'}</small></label>
       <video ref={videoRef} src={url || undefined} controls playsInline className={styles.sourceVideo} onLoadedMetadata={e=>{const d=e.currentTarget.duration;setDuration(d);setEnd(d);}} />
-      {url && <div className={styles.preview}><canvas ref={canvasRef}/><span className={styles.previewTag}>VISTA PREVIA</span></div>}
+      <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? 'ANALIZANDO '+progress+'%' : exporting ? 'CREANDO TU MONTAJE '+progress+'%' : '✦ EDITAR AUTOMÁTICAMENTE'}</button>
+      {(analyzing||exporting) && <div className={styles.progress}><i style={{width:progress+'%'}}/></div>}
     </section>
-    <section className={styles.panel}>
-      <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de derribos</h3></div><span className={styles.status}>ASISTIDO</span></div>
-      <p className={styles.help}>Separa las señales visuales en clips cortos e independientes, conservando un poco del inicio y del cierre de cada jugada. La detección es aproximada y puede generar falsos avisos.</p>
-      <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
-      {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
-      {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>JUGADA {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}
-
-    </section>
-    <section className={styles.panel}>
-      <div className={styles.sectionHead}><div><span className={styles.step}>03 / MEJORA VISUAL</span><h3>Mejora automática</h3></div><span className={styles.status}>AUTOMÁTICO</span></div>
-      <p className={styles.help}>Al exportar, cada clip recibe automáticamente un realce de color, contraste y brillo, con un acabado visual uniforme. No hay controles manuales ni ajustes que tengas que configurar.</p>
-      <div className={styles.moments}>
-        <div className={styles.moment}><b>COLOR INTENSIFICADO</b><small>Realce automático</small></div>
-        <div className={styles.moment}><b>CONTRASTE Y BRILLO</b><small>Optimización automática</small></div>
-        <div className={styles.moment}><b>EFECTO VISUAL</b><small>Acabado automático sutil</small></div>
-      </div>
-    </section>
-    <section className={styles.exportPanel}><div><span className={styles.step}>04 / EXPORTAR</span><h3>Listo para compartir</h3><p>Proporción original · hasta 1920 px · 30 FPS</p></div><button className={styles.export} disabled={!url||exporting||end<=start} onClick={exportClip}>{exporting? `EXPORTANDO ${progress}%` : "EXPORTAR CLIP ↗"}</button></section>
     <div className={styles.message} role="status">{message}</div>
-    <footer>FREE FIRE AUTO EDITOR <span>HECHO PARA CREAR · NO MODIFICA TU ORIGINAL</span></footer>
+    <footer>FF AUTO EDITOR <span>SELECCIONÁ · EDITÁ · COMPARTÍ</span></footer>
   </main>;
 }

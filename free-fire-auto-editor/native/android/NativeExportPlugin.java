@@ -5,6 +5,18 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.util.Base64;
+import android.media.MediaMetadataRetriever;
+import android.graphics.Bitmap;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -50,6 +62,50 @@ public class NativeExportPlugin extends Plugin {
         try (FileOutputStream stream = new FileOutputStream(inputFile, true)) {
             stream.write(Base64.decode(encoded, Base64.DEFAULT)); call.resolve();
         } catch (Exception e) { call.reject("No se pudo copiar el video: " + e.getMessage()); }
+    }
+    @PluginMethod public void scanVideo(PluginCall call) {
+        if (inputFile == null || !inputFile.exists() || inputFile.length() == 0) { call.reject("No se recibió el video completo."); return; }
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        worker.execute(() -> {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            JSONArray events = new JSONArray();
+            try {
+                retriever.setDataSource(inputFile.getAbsolutePath());
+                String raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                long durationMs = raw == null ? 0 : Long.parseLong(raw);
+                long stepMs = 550;
+                long lastEvent = -10000;
+                for (long t = 0; t < durationMs; t += stepMs) {
+                    Bitmap frame = retriever.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
+                    if (frame == null) continue;
+                    Bitmap small = Bitmap.createScaledBitmap(frame, 540, 960, true);
+                    if (small != frame) frame.recycle();
+                    Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(small, 0)));
+                    small.recycle();
+                    String text = result.getText().toLowerCase(java.util.Locale.ROOT)
+                        .replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u');
+                    boolean down = text.contains("derribado") || text.contains("derrib");
+                    boolean eliminated = text.contains("equipo exterminado") || text.contains("eliminado") || text.contains("exterminado");
+                    if ((down || eliminated) && t - lastEvent > 1800) {
+                        JSONObject event = new JSONObject();
+                        event.put("timeMs", t);
+                        event.put("kind", eliminated ? "eliminacion" : "derribo");
+                        events.put(event);
+                        lastEvent = t;
+                    }
+                }
+                JSObject out = new JSObject();
+                out.put("events", events);
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject("No se pudo analizar el texto del juego: " + e.getMessage());
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) {}
+                recognizer.close();
+                worker.shutdown();
+            }
+        });
     }
     @PluginMethod public void startMontage(PluginCall call) {
         if (inputFile == null || !inputFile.exists() || inputFile.length() == 0) { call.reject("No se recibió el video completo."); return; }

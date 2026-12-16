@@ -80,7 +80,7 @@ export default function Home() {
     if (!ctx) { setAnalyzing(false); return; }
     const found: Moment[] = [];
     const oldTime = video.currentTime;
-    const step = Math.max(.2, duration / 900);
+    const step = Math.max(.1, duration / 1500);
     let previousHud: number[] | null = null;
     let previousRed = 0;
     let lastCandidate = -10;
@@ -119,9 +119,9 @@ export default function Home() {
         const redJump = Math.max(0, redSignal - previousRed);
         // A localized HUD update or a strong red confirmation can nominate a
         // moment. These are candidates, not guaranteed knock confirmations.
-        const candidate = hudChange > .075 || (redJump > .035 && redSignal > .045);
+        const candidate = hudChange > .065 || (redJump > .035 && redSignal > .045);
         if (candidate && t - lastCandidate > 1.8) {
-          found.push({ time: t, score: Math.max(hudChange, redSignal), start: Math.max(0, t - 2.8), end: Math.min(duration, t + 1.35) });
+          found.push({ time: t, score: Math.max(hudChange, redSignal), start: Math.max(0, t - 3.0), end: Math.min(duration, t + 0.9) });
           lastCandidate = t;
         }
         previousHud = hud;
@@ -142,7 +142,7 @@ export default function Home() {
   const exportClip = async () => {
     const video = videoRef.current;
     if (!video || !file || end <= start) return;
-    setExporting(true); setProgress(0); setMessage("Preparando exportación… mantené la aplicación abierta.");
+    setExporting(true); setProgress(0); setMessage(Capacitor.isNativePlatform() ? "Preparando exportación nativa…" : "Preparando exportación…");
     const sourceWidth = video.videoWidth || 1280, sourceHeight = video.videoHeight || 720;
     const scale = Math.min(1, 1920 / Math.max(sourceWidth, sourceHeight));
     const width = Math.max(2, Math.round(sourceWidth * scale / 2) * 2);

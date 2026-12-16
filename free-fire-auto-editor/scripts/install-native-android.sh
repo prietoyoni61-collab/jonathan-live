@@ -40,6 +40,6 @@ manifest.write_text(m)
 variables = Path("android/variables.gradle")
 if variables.exists():
     v = variables.read_text()
-    v = re.sub(r'compileSdkVersion\\s*=\\s*34', 'compileSdkVersion = 35', v)
+    v = re.sub(r'compileSdkVersion\s*=\s*34', 'compileSdkVersion = 35', v)
     variables.write_text(v)
 PY

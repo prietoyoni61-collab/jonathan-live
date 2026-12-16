@@ -27,7 +27,6 @@ import androidx.media3.transformer.ProgressHolder;
 import androidx.media3.transformer.Transformer;
 import androidx.media3.effect.Brightness;
 import androidx.media3.effect.Contrast;
-import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import java.io.File;
 import java.io.FileInputStream;
@@ -69,7 +68,6 @@ public class NativeExportService extends Service {
             MediaItem media = new MediaItem.Builder().setUri(Uri.fromFile(input))
                 .setClippingConfiguration(clipping).build();
             Effects effects = new Effects(Collections.emptyList(), Arrays.<Effect>asList(
-                Presentation.createForWidthAndHeight(720, 1280, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP),
                 new Brightness(0.025f),
                 new Contrast(0.12f),
                 new RgbAdjustment.Builder().setRedScale(1.04f).setGreenScale(1.02f).setBlueScale(1.03f).build()

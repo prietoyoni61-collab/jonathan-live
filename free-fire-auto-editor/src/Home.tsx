@@ -8,6 +8,7 @@ type NativeExportEvent = { type: "progress" | "completed" | "error"; progress: n
 type NativeExportPlugin = {
   beginUpload(): Promise<void>;
   appendUploadChunk(options: { data: string }): Promise<void>;
+  startExport(options: { startMs: number; endMs: number }): Promise<void>;
   startMontage(options: { clipsJson: string }): Promise<void>;
   addListener(eventName: "exportEvent", listener: (event: NativeExportEvent) => void): Promise<{ remove(): Promise<void> }>;
 };
@@ -71,6 +72,7 @@ export default function Home() {
     if (!file || clips.length === 0) throw new Error('No se encontraron clips para montar.');
     if (!Capacitor.isNativePlatform()) throw new Error('La exportación automática del montaje está disponible en la APK Android.');
     setExporting(true); setProgress(0); setMessage('Preparando todos los recortes automáticamente…');
+    try {
     await NativeExport.beginUpload();
     const chunkSize = 256 * 1024;
     for (let offset = 0; offset < file.size; offset += chunkSize) {
@@ -90,6 +92,7 @@ export default function Home() {
       try { await NativeExport.startMontage({ clipsJson }); }
       catch (error) { await listener.remove(); reject(error); }
     });
+    } finally { setExporting(false); }
   };
   const analyze = async () => {
     const video = videoRef.current;

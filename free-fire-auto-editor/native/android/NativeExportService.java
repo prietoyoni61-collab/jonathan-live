@@ -79,7 +79,7 @@ public class NativeExportService extends Service {
                 new Brightness(0.025f), new Contrast(0.12f),
                 new RgbAdjustment.Builder().setRedScale(1.04f).setGreenScale(1.02f).setBlueScale(1.03f).build()
             ));
-            EditedMediaItemSequence sequence = EditedMediaItemSequence.withAudioAndVideoFrom(items);
+            EditedMediaItemSequence sequence = new EditedMediaItemSequence.Builder(items).build();
             Composition composition = new Composition.Builder(sequence).setEffects(finish).build();
             outputFile = new File(getCacheDir(), "ff-auto-montage-" + System.currentTimeMillis() + ".mp4");
             transformer = new Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264)

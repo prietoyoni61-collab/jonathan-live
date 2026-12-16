@@ -78,7 +78,7 @@ export default function Home() {
     const probe = document.createElement("canvas"); probe.width = 320; probe.height = 180;
     const ctx = probe.getContext("2d", { willReadFrequently: true });
     if (!ctx) { setAnalyzing(false); return; }
-    const found: Moment[] = [];
+    const candidateTimes: number[] = [];
     const oldTime = video.currentTime;
     const step = Math.max(.1, duration / 1500);
     let previousHud: number[] | null = null;
@@ -255,7 +255,7 @@ export default function Home() {
 
   return <main className={styles.app}>
     <header className={styles.header}><div className={styles.brand}><div className={styles.logo}>FF</div><div><span className={styles.kicker}>CREATOR STUDIO</span><h1>FREE FIRE <b>AUTO EDITOR</b></h1></div></div><span className={styles.version}>BETA · 01</span></header>
-    <section className={styles.hero}><div><p className={styles.eyebrow}>TU PARTIDA, TUS MEJORES MOMENTOS</p><h2>Convertí tus <em>kills</em><br/>en clips épicos.</h2><p className={styles.sub}>Detectá posibles derribos de cualquier arma, elegí tus jugadas y mejorá la imagen en pocos pasos.</p></div><div className={styles.heroMark}>✦</div></section>
+    <section className={styles.hero}><div><p className={styles.eyebrow}>TU PARTIDA, TUS MEJORES MOMENTOS</p><h2>Convertí tus <em>kills</em><br/>en clips épicos.</h2><p className={styles.sub}>Detectá posibles jugadas, conservá el inicio y el final de la eliminación y mejorá la imagen automáticamente.</p></div><div className={styles.heroMark}>✦</div></section>
     <section className={styles.panel}>
       <div className={styles.sectionHead}><div><span className={styles.step}>01 / IMPORTAR</span><h3>Tu video de partida</h3></div><span className={styles.status}>{file ? "VIDEO CARGADO" : "ESPERANDO VIDEO"}</span></div>
       <label className={styles.drop}><input type="file" accept="video/*" onChange={e=>importFile(e.target.files?.[0])}/><span className={styles.uploadIcon}>＋</span><strong>{file ? file.name : "Elegí un video"}</strong><small>{file ? `${(file.size/1024/1024).toFixed(1)} MB · ${fmt(duration)}` : "MP4, MOV o WebM · desde tu dispositivo"}</small></label>
@@ -264,10 +264,10 @@ export default function Home() {
     </section>
     <section className={styles.panel}>
       <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de derribos</h3></div><span className={styles.status}>ASISTIDO</span></div>
-      <p className={styles.help}>Busca cambios en el registro de bajas del HUD y señales visuales complementarias. No depende de tiros rojos ni de un arma concreta; puede generar candidatos falsos si cambia mucho la imagen o la posición del HUD.</p>
+      <p className={styles.help}>Agrupa señales cercanas del registro de bajas para conservar la jugada completa: preparación, posible derribo y eliminación. La detección visual sigue siendo aproximada y puede generar falsos avisos.</p>
       <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
       {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
-      {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>DESTELLO {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}
+      {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>JUGADA {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}
 
     </section>
     <section className={styles.panel}>

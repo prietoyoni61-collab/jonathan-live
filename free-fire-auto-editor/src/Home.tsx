@@ -10,6 +10,7 @@ type NativeExportPlugin = {
   appendUploadChunk(options: { data: string }): Promise<void>;
   startExport(options: { startMs: number; endMs: number }): Promise<void>;
   startMontage(options: { clipsJson: string }): Promise<void>;
+  scanVideo(): Promise<{ events: { timeMs: number; kind: string }[] }>;
   addListener(eventName: "exportEvent", listener: (event: NativeExportEvent) => void): Promise<{ remove(): Promise<void> }>;
 };
 const NativeExport = registerPlugin<NativeExportPlugin>("NativeExport");
@@ -95,103 +96,44 @@ export default function Home() {
     } finally { setExporting(false); }
   };
   const analyze = async () => {
-    const video = videoRef.current;
-    if (!video || !duration) return;
+    if (!file || !duration) return;
+    if (!Capacitor.isNativePlatform()) { setMessage("El reconocimiento automático de bajas está disponible en la APK Android."); return; }
     setAnalyzing(true); setMoments([]); setProgress(0);
-    setMessage("Analizando la partida y separando posibles jugadas…");
-    const probe = document.createElement("canvas"); probe.width = 320; probe.height = 180;
-    const ctx = probe.getContext("2d", { willReadFrequently: true });
-    if (!ctx) { setAnalyzing(false); return; }
-    const candidateTimes: number[] = [];
-    const oldTime = video.currentTime;
-    // Keep the analysis bounded on long recordings while sampling often enough
-    // to notice short kill-feed updates.
-    const step = Math.max(0.16, duration / 900);
-    let previousHud: number[] | null = null;
-    let previousRed = 0;
-    let lastCandidate = -10;
+    setMessage("Preparando el video para reconocer derribos y eliminaciones…");
     try {
-      for (let t = 0; t < duration; t += step) {
-        video.currentTime = t;
-        await new Promise<void>((resolve, reject) => {
-          const done = () => { cleanup(); resolve(); };
-          const fail = () => { cleanup(); reject(new Error("No se pudo leer un fotograma.")); };
-          const cleanup = () => {
-            video.removeEventListener("seeked", done);
-            video.removeEventListener("error", fail);
-          };
-          video.addEventListener("seeked", done, { once: true });
-          video.addEventListener("error", fail, { once: true });
-          if (Math.abs(video.currentTime - t) < 0.015 && video.readyState >= 2) done();
-        });
-        ctx.drawImage(video, 0, 0, probe.width, probe.height);
-        const frame = ctx.getImageData(0, 0, probe.width, probe.height).data;
-        // Sample the upper-right kill-feed area, avoiding the outermost edge.
-        const x0 = Math.floor(probe.width * .54), y0 = Math.floor(probe.height * .035);
-        const x1 = probe.width - 3, y1 = Math.floor(probe.height * .48);
-        let changed = 0, compared = 0, red = 0;
-        const hud: number[] = [];
-        for (let y = y0; y < y1; y += 2) {
-          for (let x = x0; x < x1; x += 2) {
-            const p = (y * probe.width + x) * 4;
-            const r = frame[p], g = frame[p + 1], bl = frame[p + 2];
-            hud.push(r, g, bl);
-            if (r > 150 && r > g * 1.45 && r > bl * 1.2) red++;
-          }
-        }
-        if (previousHud) {
-          for (let i = 0; i < hud.length; i += 3) {
-            const delta = Math.abs(hud[i] - previousHud[i]) +
-              Math.abs(hud[i + 1] - previousHud[i + 1]) +
-              Math.abs(hud[i + 2] - previousHud[i + 2]);
-            if (delta > 110) changed++;
-            compared++;
-          }
-        }
-        const hudChange = compared ? changed / compared : 0;
-        const redSignal = red / Math.max(1, hud.length / 3);
-        const redJump = Math.max(0, redSignal - previousRed);
-        // These are visual candidates only; they are grouped to avoid making
-        // several tiny clips from one continuous fight.
-        const candidate = hudChange > .085 || (redJump > .045 && redSignal > .055);
-        if (candidate && t - lastCandidate > 0.9) {
-          candidateTimes.push(t);
-          lastCandidate = t;
-        }
-        previousHud = hud;
-        previousRed = redSignal;
-        setProgress(Math.min(99, Math.round(t / duration * 100)));
+      await NativeExport.beginUpload();
+      const chunkSize = 256 * 1024;
+      for (let offset = 0; offset < file.size; offset += chunkSize) {
+        const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+        let binary = ""; for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        await NativeExport.appendUploadChunk({ data: btoa(binary) });
+        setProgress(Math.min(25, Math.round(((offset + bytes.length) / file.size) * 25)));
       }
-      // Split candidates into compact moments instead of merging an extended fight.
+      setMessage("Leyendo avisos de derribo y eliminación dentro del video…");
+      const scan = await NativeExport.scanVideo();
+      const events = (scan.events || []).map(e => e.timeMs / 1000).filter(t => t >= 0 && t <= duration);
       const groups: number[][] = [];
-      for (const t of candidateTimes) {
+      for (const t of events) {
         const last = groups[groups.length - 1];
-        if (last && t - last[last.length - 1] <= 2.4) last.push(t);
+        if (last && t - last[last.length - 1] <= 4.5) last.push(t);
         else groups.push([t]);
       }
       const found: Moment[] = groups.map(group => {
-        const first = group[0];
-        const last = group[group.length - 1];
-        const clipStart = Math.max(0, first - 3.2, last - 9.5);
-        return {
-          time: last,
-          score: group.length,
-          start: clipStart,
-          end: Math.min(duration, last + 2.2, clipStart + 12)
-        };
+        const first = group[0], last = group[group.length - 1];
+        const start = Math.max(0, first - 5.0);
+        return { time: last, score: group.length, start, end: Math.min(duration, last + 2.8, start + 13) };
       }).filter(m => m.end - m.start >= 2.5);
       setMoments(found); setSelected(0);
       if (found.length) {
         setStart(found[0].start); setEnd(found[0].end);
-        setMessage('Detectamos ' + found.length + ' posibles jugadas. Preparando el montaje automáticamente…');
+        setMessage("Reconocimos " + found.length + " secuencias con avisos de baja. Preparando el montaje…");
         await exportMontage(found);
       } else {
-        setMessage("No aparecieron señales claras en el registro de bajas. El detector todavía puede necesitar calibración según la posición del HUD de tu partida.");
+        setMessage("No se reconocieron avisos de derribo o eliminación. Este video puede tener otro idioma o una posición de HUD diferente.");
       }
-    } catch {
-      setMessage("No se pudo analizar este video. Probá nuevamente con el archivo original.");
+    } catch (error) {
+      setMessage("No se pudo analizar el video: " + (error instanceof Error ? error.message : "error desconocido"));
     } finally {
-      video.currentTime = oldTime;
       setAnalyzing(false);
       setProgress(100);
     }

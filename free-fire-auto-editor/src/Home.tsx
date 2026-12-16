@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { encodeCanvasVideo } from "./encodeCanvasVideo";
 import styles from "./Home.module.css";
 
 type Moment = { time: number; score: number; start: number; end: number };
+type NativeExportEvent = { type: "progress" | "completed" | "error"; progress: number; uri?: string; error?: string };
+type NativeExportPlugin = {
+  beginUpload(): Promise<void>;
+  appendUploadChunk(options: { data: string }): Promise<void>;
+  startExport(options: { startMs: number; endMs: number }): Promise<void>;
+  addListener(eventName: "exportEvent", listener: (event: NativeExportEvent) => void): Promise<{ remove(): Promise<void> }>;
+};
+const NativeExport = registerPlugin<NativeExportPlugin>("NativeExport");
 const fmt = (n: number) => `${Math.floor(n / 60).toString().padStart(2,"0")}:${Math.floor(n % 60).toString().padStart(2,"0")}`;
 
 export default function Home() {
@@ -99,6 +108,41 @@ export default function Home() {
     const previousRate = video.playbackRate;
     const wasPaused = video.paused;
     try {
+      if (Capacitor.isNativePlatform()) {
+        setMessage("Preparando el video para el motor nativo de Android…");
+        await NativeExport.beginUpload();
+        const chunkSize = 256 * 1024;
+        for (let offset = 0; offset < file.size; offset += chunkSize) {
+          const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+          let binary = "";
+          for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+          await NativeExport.appendUploadChunk({ data: btoa(binary) });
+          setProgress(Math.min(15, Math.round(((offset + bytes.length) / file.size) * 15)));
+        }
+        setMessage("Android está procesando el clip en segundo plano…");
+        await new Promise<void>(async (resolve, reject) => {
+          const listener = await NativeExport.addListener("exportEvent", event => {
+            if (event.type === "progress") setProgress(event.progress);
+            if (event.type === "completed") {
+              setProgress(100);
+              setMessage("¡Clip MP4 guardado en la galería, en la carpeta Movies / FF Auto Editor!");
+              listener.remove();
+              resolve();
+            }
+            if (event.type === "error") {
+              listener.remove();
+              reject(new Error(event.error || "No se pudo exportar el clip."));
+            }
+          });
+          try {
+            await NativeExport.startExport({ startMs: Math.round(start * 1000), endMs: Math.round(end * 1000) });
+          } catch (error) {
+            await listener.remove();
+            reject(error);
+          }
+        });
+        return;
+      }
       let audio: AudioBuffer | undefined;
       const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioContextClass) {

@@ -102,7 +102,10 @@ export default function Home() {
     const video = videoRef.current;
     if (!video || !file || end <= start) return;
     setExporting(true); setProgress(0); setMessage("Preparando exportación… mantené la aplicación abierta.");
-    const width = 720, height = 1280, fps = 30;
+    const sourceWidth = video.videoWidth || 1280, sourceHeight = video.videoHeight || 720;
+    const scale = Math.min(1, 1920 / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(2, Math.round(sourceWidth * scale / 2) * 2);
+    const height = Math.max(2, Math.round(sourceHeight * scale / 2) * 2), fps = 30;
     const frameCount = Math.max(1, Math.ceil((end-start)*fps));
     const previousTime = video.currentTime;
     const previousRate = video.playbackRate;
@@ -192,11 +195,8 @@ export default function Home() {
         drawFrame: async (ctx, frame) => {
           const t = start + frame/fps;
           await waitForPresentedFrame(t);
-          const vw=video.videoWidth, vh=video.videoHeight;
-          const scale=Math.max(width/vw,height/vh), sw=width/scale, sh=height/scale;
-          const sx=(vw-sw)/2, sy=(vh-sh)/2;
           ctx.filter=autoFilter;
-          ctx.drawImage(video,sx,sy,sw,sh,0,0,width,height);
+          ctx.drawImage(video, 0, 0, width, height);
           applyAutoFinish(ctx, width, height);
         }
       });
@@ -223,7 +223,7 @@ export default function Home() {
     </section>
     <section className={styles.panel}>
       <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de momentos rojos</h3></div><span className={styles.status}>ASISTIDO</span></div>
-      <p className={styles.help}>Busca cambios de color rojo en los cuadros del video para sugerir momentos. Es una detección visual inicial: puede confundir efectos, HUD o explosiones con un tiro rojo.</p>
+      <p className={styles.help}>La detección actual es una primera aproximación visual y todavía puede confundir destellos, HUD o explosiones con una baja. Estamos mejorando el reconocimiento del aviso real de eliminación.</p>
       <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
       {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
       {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>DESTELLO {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}
@@ -238,7 +238,7 @@ export default function Home() {
         <div className={styles.moment}><b>EFECTO VISUAL</b><small>Acabado automático sutil</small></div>
       </div>
     </section>
-    <section className={styles.exportPanel}><div><span className={styles.step}>04 / EXPORTAR</span><h3>Listo para compartir</h3><p>Vertical 9:16 · 720 × 1280 · 30 FPS</p></div><button className={styles.export} disabled={!url||exporting||end<=start} onClick={exportClip}>{exporting? `EXPORTANDO ${progress}%` : "EXPORTAR CLIP ↗"}</button></section>
+    <section className={styles.exportPanel}><div><span className={styles.step}>04 / EXPORTAR</span><h3>Listo para compartir</h3><p>Proporción original · hasta 1920 px · 30 FPS</p></div><button className={styles.export} disabled={!url||exporting||end<=start} onClick={exportClip}>{exporting? `EXPORTANDO ${progress}%` : "EXPORTAR CLIP ↗"}</button></section>
     <div className={styles.message} role="status">{message}</div>
     <footer>FREE FIRE AUTO EDITOR <span>HECHO PARA CREAR · NO MODIFICA TU ORIGINAL</span></footer>
   </main>;

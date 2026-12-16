@@ -81,7 +81,7 @@ export default function Home() {
     const found: Moment[] = [];
     const oldTime = video.currentTime;
     const step = Math.max(.2, duration / 900);
-    let previousHud: Uint8ClampedArray | null = null;
+    let previousHud: number[] | null = null;
     let previousRed = 0;
     let lastCandidate = -10;
     try {

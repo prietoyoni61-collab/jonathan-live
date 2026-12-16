@@ -74,13 +74,24 @@ public class NativeExportPlugin extends Plugin {
                 retriever.setDataSource(inputFile.getAbsolutePath());
                 String raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
                 long durationMs = raw == null ? 0 : Long.parseLong(raw);
-                long stepMs = 550;
+                long stepMs = 750;
                 long lastEvent = -10000;
                 for (long t = 0; t < durationMs; t += stepMs) {
                     Bitmap frame = retriever.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
                     if (frame == null) continue;
-                    Bitmap small = Bitmap.createScaledBitmap(frame, 540, 960, true);
-                    if (small != frame) frame.recycle();
+                    // Free Fire kill notices are concentrated around the middle/bottom
+                    // of the gameplay viewport. OCR only that band instead of the whole screen.
+                    int fw = frame.getWidth(), fh = frame.getHeight();
+                    int left = Math.max(0, (int)(fw * 0.06f));
+                    int top = Math.max(0, (int)(fh * 0.34f));
+                    int cropW = Math.min(fw - left, (int)(fw * 0.88f));
+                    int cropH = Math.min(fh - top, (int)(fh * 0.54f));
+                    Bitmap band = Bitmap.createBitmap(frame, left, top, cropW, cropH);
+                    frame.recycle();
+                    int targetW = 480;
+                    int targetH = Math.max(1, Math.round(band.getHeight() * (targetW / (float) band.getWidth())));
+                    Bitmap small = Bitmap.createScaledBitmap(band, targetW, targetH, true);
+                    if (small != band) band.recycle();
                     Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(small, 0)));
                     small.recycle();
                     String text = result.getText().toLowerCase(java.util.Locale.ROOT)

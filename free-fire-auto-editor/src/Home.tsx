@@ -71,7 +71,7 @@ export default function Home() {
     const video = videoRef.current;
     if (!video || !duration) return;
     setAnalyzing(true); setMoments([]); setProgress(0);
-    setMessage("Analizando el registro de bajas y agrupando cada enfrentamiento…");
+    setMessage("Analizando la partida y separando posibles jugadas…");
     const probe = document.createElement("canvas"); probe.width = 320; probe.height = 180;
     const ctx = probe.getContext("2d", { willReadFrequently: true });
     if (!ctx) { setAnalyzing(false); return; }
@@ -127,7 +127,7 @@ export default function Home() {
         // These are visual candidates only; they are grouped to avoid making
         // several tiny clips from one continuous fight.
         const candidate = hudChange > .085 || (redJump > .045 && redSignal > .055);
-        if (candidate && t - lastCandidate > 1.2) {
+        if (candidate && t - lastCandidate > 0.9) {
           candidateTimes.push(t);
           lastCandidate = t;
         }
@@ -135,22 +135,28 @@ export default function Home() {
         previousRed = redSignal;
         setProgress(Math.min(99, Math.round(t / duration * 100)));
       }
+      // Split candidates into compact moments instead of merging an extended fight.
       const groups: number[][] = [];
       for (const t of candidateTimes) {
         const last = groups[groups.length - 1];
-        if (last && t - last[last.length - 1] <= 6.5) last.push(t);
+        if (last && t - last[last.length - 1] <= 2.4) last.push(t);
         else groups.push([t]);
       }
-      const found: Moment[] = groups.map(group => ({
-        time: group[group.length - 1],
-        score: group.length,
-        start: Math.max(0, group[0] - 5.5),
-        end: Math.min(duration, group[group.length - 1] + 3)
-      })).filter(m => m.end - m.start >= 1.5);
+      const found: Moment[] = groups.map(group => {
+        const first = group[0];
+        const last = group[group.length - 1];
+        const clipStart = Math.max(0, first - 3.2, last - 9.5);
+        return {
+          time: last,
+          score: group.length,
+          start: clipStart,
+          end: Math.min(duration, last + 2.2, clipStart + 12)
+        };
+      }).filter(m => m.end - m.start >= 2.5);
       setMoments(found); setSelected(0);
       if (found.length) {
         setStart(found[0].start); setEnd(found[0].end);
-        setMessage(`Encontramos ${found.length} posibles jugadas. Cada recorte conserva hasta 5,5 s antes de la primera señal y 3 s después de la última señal del grupo. Revisá los momentos: la detección visual es aproximada y no confirma por sí sola una baja.`);
+        setMessage("Encontramos " + found.length + " posibles clips independientes. Cada uno conserva hasta 3,2 s antes de la señal y 2,2 s después, con un máximo aproximado de 12 s. La detección visual es orientativa y puede necesitar calibración.");
       } else {
         setMessage("No aparecieron señales claras en el registro de bajas. El detector todavía puede necesitar calibración según la posición del HUD de tu partida.");
       }
@@ -290,7 +296,7 @@ export default function Home() {
     </section>
     <section className={styles.panel}>
       <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de derribos</h3></div><span className={styles.status}>ASISTIDO</span></div>
-      <p className={styles.help}>Agrupa señales cercanas del registro de bajas para conservar la jugada completa: preparación, posible derribo y eliminación. La detección visual sigue siendo aproximada y puede generar falsos avisos.</p>
+      <p className={styles.help}>Separa las señales visuales en clips cortos e independientes, conservando un poco del inicio y del cierre de cada jugada. La detección es aproximada y puede generar falsos avisos.</p>
       <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
       {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
       {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>JUGADA {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}

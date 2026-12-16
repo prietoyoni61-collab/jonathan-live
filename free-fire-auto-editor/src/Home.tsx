@@ -20,6 +20,16 @@ export default function Home() {
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
   const [message, setMessage] = useState("Importá una partida para empezar.");
+  const applyAutoFinish = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+    ctx.save();
+    ctx.filter = "none";
+    const vignette = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.28, width / 2, height / 2, Math.max(width, height) * 0.72);
+    vignette.addColorStop(0, "rgba(0,0,0,0)");
+    vignette.addColorStop(1, "rgba(4,8,20,0.22)");
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  };
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   useEffect(() => {
@@ -33,6 +43,7 @@ export default function Home() {
       if (!ctx) return;
       ctx.filter = autoFilter;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      applyAutoFinish(ctx, canvas.width, canvas.height);
     };
     video.addEventListener("seeked", draw);
     draw();
@@ -115,6 +126,7 @@ export default function Home() {
           const sx=(vw-sw)/2, sy=(vh-sh)/2;
           ctx.filter=autoFilter;
           ctx.drawImage(video,sx,sy,sw,sh,0,0,width,height);
+          applyAutoFinish(ctx, width, height);
         }
       });
       const a=document.createElement("a"); a.href=URL.createObjectURL(result.blob); a.download=`free-fire-clip-${Date.now()}.${result.extension}`; a.click(); URL.revokeObjectURL(a.href);

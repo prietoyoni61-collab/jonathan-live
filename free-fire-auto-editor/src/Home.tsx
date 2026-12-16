@@ -71,30 +71,37 @@ export default function Home() {
     const video = videoRef.current;
     if (!video || !duration) return;
     setAnalyzing(true); setMoments([]); setProgress(0);
-    setMessage("Buscando avisos de derribo y cambios del registro de bajas…");
-    // Analyze at up to 5 samples per second. The upper-right HUD area is
-    // monitored independently so the detector is not tied to red hit markers
-    // or to a particular weapon.
+    setMessage("Analizando el registro de bajas y agrupando cada enfrentamiento…");
     const probe = document.createElement("canvas"); probe.width = 320; probe.height = 180;
     const ctx = probe.getContext("2d", { willReadFrequently: true });
     if (!ctx) { setAnalyzing(false); return; }
     const candidateTimes: number[] = [];
     const oldTime = video.currentTime;
-    const step = Math.max(.1, duration / 1500);
+    // Keep the analysis bounded on long recordings while sampling often enough
+    // to notice short kill-feed updates.
+    const step = Math.max(0.16, duration / 900);
     let previousHud: number[] | null = null;
     let previousRed = 0;
     let lastCandidate = -10;
     try {
       for (let t = 0; t < duration; t += step) {
         video.currentTime = t;
-        await new Promise<void>(resolve => video.addEventListener("seeked", () => resolve(), { once: true }));
+        await new Promise<void>((resolve, reject) => {
+          const done = () => { cleanup(); resolve(); };
+          const fail = () => { cleanup(); reject(new Error("No se pudo leer un fotograma.")); };
+          const cleanup = () => {
+            video.removeEventListener("seeked", done);
+            video.removeEventListener("error", fail);
+          };
+          video.addEventListener("seeked", done, { once: true });
+          video.addEventListener("error", fail, { once: true });
+          if (Math.abs(video.currentTime - t) < 0.015 && video.readyState >= 2) done();
+        });
         ctx.drawImage(video, 0, 0, probe.width, probe.height);
         const frame = ctx.getImageData(0, 0, probe.width, probe.height).data;
-        // Free Fire's kill feed is commonly placed in the upper-right HUD.
-        // Measure localized changes there; red flashes are only a secondary
-        // signal, not a requirement (knocks can come from any weapon).
-        const x0 = Math.floor(probe.width * .52), y0 = Math.floor(probe.height * .04);
-        const x1 = probe.width - 2, y1 = Math.floor(probe.height * .52);
+        // Sample the upper-right kill-feed area, avoiding the outermost edge.
+        const x0 = Math.floor(probe.width * .54), y0 = Math.floor(probe.height * .035);
+        const x1 = probe.width - 3, y1 = Math.floor(probe.height * .48);
         let changed = 0, compared = 0, red = 0;
         const hud: number[] = [];
         for (let y = y0; y < y1; y += 2) {
@@ -102,7 +109,7 @@ export default function Home() {
             const p = (y * probe.width + x) * 4;
             const r = frame[p], g = frame[p + 1], bl = frame[p + 2];
             hud.push(r, g, bl);
-            if (r > 150 && r > g * 1.5 && r > bl * 1.25) red++;
+            if (r > 150 && r > g * 1.45 && r > bl * 1.2) red++;
           }
         }
         if (previousHud) {
@@ -110,31 +117,50 @@ export default function Home() {
             const delta = Math.abs(hud[i] - previousHud[i]) +
               Math.abs(hud[i + 1] - previousHud[i + 1]) +
               Math.abs(hud[i + 2] - previousHud[i + 2]);
-            if (delta > 105) changed++;
+            if (delta > 110) changed++;
             compared++;
           }
         }
         const hudChange = compared ? changed / compared : 0;
         const redSignal = red / Math.max(1, hud.length / 3);
         const redJump = Math.max(0, redSignal - previousRed);
-        // A localized HUD update or a strong red confirmation can nominate a
-        // moment. These are candidates, not guaranteed knock confirmations.
-        const candidate = hudChange > .065 || (redJump > .035 && redSignal > .045);
-        if (candidate && t - lastCandidate > 1.8) {
-          found.push({ time: t, score: Math.max(hudChange, redSignal), start: Math.max(0, t - 3.0), end: Math.min(duration, t + 0.9) });
+        // These are visual candidates only; they are grouped to avoid making
+        // several tiny clips from one continuous fight.
+        const candidate = hudChange > .085 || (redJump > .045 && redSignal > .055);
+        if (candidate && t - lastCandidate > 1.2) {
+          candidateTimes.push(t);
           lastCandidate = t;
         }
         previousHud = hud;
         previousRed = redSignal;
         setProgress(Math.min(99, Math.round(t / duration * 100)));
       }
+      const groups: number[][] = [];
+      for (const t of candidateTimes) {
+        const last = groups[groups.length - 1];
+        if (last && t - last[last.length - 1] <= 6.5) last.push(t);
+        else groups.push([t]);
+      }
+      const found: Moment[] = groups.map(group => ({
+        time: group[group.length - 1],
+        score: group.length,
+        start: Math.max(0, group[0] - 5.5),
+        end: Math.min(duration, group[group.length - 1] + 3)
+      })).filter(m => m.end - m.start >= 1.5);
       setMoments(found); setSelected(0);
       if (found.length) {
         setStart(found[0].start); setEnd(found[0].end);
-        setMessage(`Encontramos ${found.length} posibles avisos de baja o actividad del registro de eliminaciones. La detección no depende de tiros rojos ni de un arma concreta; revisá los candidatos antes de exportar.`);
-      } else setMessage("No detectamos cambios claros en el registro de bajas. La ubicación del HUD puede variar según tu configuración; podés marcar el momento desde el video.");
-    } catch { setMessage("No se pudo analizar este video. Probá con otro formato o marcá el clip manualmente."); }
-    finally { video.currentTime = oldTime; setAnalyzing(false); setProgress(100); }
+        setMessage(`Encontramos ${found.length} posibles jugadas. Cada recorte conserva hasta 5,5 s antes de la primera señal y 3 s después de la última señal del grupo. Revisá los momentos: la detección visual es aproximada y no confirma por sí sola una baja.`);
+      } else {
+        setMessage("No aparecieron señales claras en el registro de bajas. El detector todavía puede necesitar calibración según la posición del HUD de tu partida.");
+      }
+    } catch {
+      setMessage("No se pudo analizar este video. Probá nuevamente con el archivo original.");
+    } finally {
+      video.currentTime = oldTime;
+      setAnalyzing(false);
+      setProgress(100);
+    }
   };
 
   const chooseMoment = (i: number) => { const m = moments[i]; setSelected(i); setStart(m.start); setEnd(m.end); if (videoRef.current) videoRef.current.currentTime = m.time; };

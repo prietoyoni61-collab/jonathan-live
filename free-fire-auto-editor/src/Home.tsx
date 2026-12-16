@@ -70,28 +70,69 @@ export default function Home() {
   const analyze = async () => {
     const video = videoRef.current;
     if (!video || !duration) return;
-    setAnalyzing(true); setMoments([]); setMessage("Analizando cuadros en busca de destellos rojos…");
-    const probe = document.createElement("canvas"); probe.width = 160; probe.height = 90;
+    setAnalyzing(true); setMoments([]); setProgress(0);
+    setMessage("Buscando avisos de derribo y cambios del registro de bajas…");
+    // Analyze at up to 5 samples per second. The upper-right HUD area is
+    // monitored independently so the detector is not tied to red hit markers
+    // or to a particular weapon.
+    const probe = document.createElement("canvas"); probe.width = 320; probe.height = 180;
     const ctx = probe.getContext("2d", { willReadFrequently: true });
     if (!ctx) { setAnalyzing(false); return; }
     const found: Moment[] = [];
     const oldTime = video.currentTime;
-    const step = Math.max(.35, duration / 240);
+    const step = Math.max(.2, duration / 900);
+    let previousHud: Uint8ClampedArray | null = null;
+    let previousRed = 0;
+    let lastCandidate = -10;
     try {
       for (let t = 0; t < duration; t += step) {
         video.currentTime = t;
         await new Promise<void>(resolve => video.addEventListener("seeked", () => resolve(), { once: true }));
         ctx.drawImage(video, 0, 0, probe.width, probe.height);
-        const data = ctx.getImageData(0, 0, probe.width, probe.height).data;
-        let red = 0;
-        for (let i = 0; i < data.length; i += 4) if (data[i] > 155 && data[i] > data[i+1] * 1.65 && data[i] > data[i+2] * 1.35) red++;
-        const score = red / (probe.width * probe.height);
-        if (score > .055 && (!found.length || t - found[found.length - 1].time > 2.4)) found.push({ time: t, score, start: Math.max(0,t-3.5), end: Math.min(duration,t+3.5) });
-        setProgress(Math.min(100, Math.round(t / duration * 100)));
+        const frame = ctx.getImageData(0, 0, probe.width, probe.height).data;
+        // Free Fire's kill feed is commonly placed in the upper-right HUD.
+        // Measure localized changes there; red flashes are only a secondary
+        // signal, not a requirement (knocks can come from any weapon).
+        const x0 = Math.floor(probe.width * .52), y0 = Math.floor(probe.height * .04);
+        const x1 = probe.width - 2, y1 = Math.floor(probe.height * .52);
+        let changed = 0, compared = 0, red = 0;
+        const hud: number[] = [];
+        for (let y = y0; y < y1; y += 2) {
+          for (let x = x0; x < x1; x += 2) {
+            const p = (y * probe.width + x) * 4;
+            const r = frame[p], g = frame[p + 1], bl = frame[p + 2];
+            hud.push(r, g, bl);
+            if (r > 150 && r > g * 1.5 && r > bl * 1.25) red++;
+          }
+        }
+        if (previousHud) {
+          for (let i = 0; i < hud.length; i += 3) {
+            const delta = Math.abs(hud[i] - previousHud[i]) +
+              Math.abs(hud[i + 1] - previousHud[i + 1]) +
+              Math.abs(hud[i + 2] - previousHud[i + 2]);
+            if (delta > 105) changed++;
+            compared++;
+          }
+        }
+        const hudChange = compared ? changed / compared : 0;
+        const redSignal = red / Math.max(1, hud.length / 3);
+        const redJump = Math.max(0, redSignal - previousRed);
+        // A localized HUD update or a strong red confirmation can nominate a
+        // moment. These are candidates, not guaranteed knock confirmations.
+        const candidate = hudChange > .075 || (redJump > .035 && redSignal > .045);
+        if (candidate && t - lastCandidate > 1.8) {
+          found.push({ time: t, score: Math.max(hudChange, redSignal), start: Math.max(0, t - 2.8), end: Math.min(duration, t + 1.35) });
+          lastCandidate = t;
+        }
+        previousHud = hud;
+        previousRed = redSignal;
+        setProgress(Math.min(99, Math.round(t / duration * 100)));
       }
       setMoments(found); setSelected(0);
-      if (found.length) { setStart(found[0].start); setEnd(found[0].end); setMessage(`Encontramos ${found.length} posibles momentos con destellos rojos. Revisalos: no todos necesariamente son kills.`); }
-      else setMessage("No encontramos destellos rojos claros. Podés marcar el momento manualmente con la línea de tiempo.");
+      if (found.length) {
+        setStart(found[0].start); setEnd(found[0].end);
+        setMessage(`Encontramos ${found.length} posibles avisos de baja o actividad del registro de eliminaciones. La detección no depende de tiros rojos ni de un arma concreta; revisá los candidatos antes de exportar.`);
+      } else setMessage("No detectamos cambios claros en el registro de bajas. La ubicación del HUD puede variar según tu configuración; podés marcar el momento desde el video.");
     } catch { setMessage("No se pudo analizar este video. Probá con otro formato o marcá el clip manualmente."); }
     finally { video.currentTime = oldTime; setAnalyzing(false); setProgress(100); }
   };
@@ -214,7 +255,7 @@ export default function Home() {
 
   return <main className={styles.app}>
     <header className={styles.header}><div className={styles.brand}><div className={styles.logo}>FF</div><div><span className={styles.kicker}>CREATOR STUDIO</span><h1>FREE FIRE <b>AUTO EDITOR</b></h1></div></div><span className={styles.version}>BETA · 01</span></header>
-    <section className={styles.hero}><div><p className={styles.eyebrow}>TU PARTIDA, TUS MEJORES MOMENTOS</p><h2>Convertí tus <em>kills</em><br/>en clips épicos.</h2><p className={styles.sub}>Detectá destellos, elegí tus mejores jugadas y mejorá la imagen en pocos pasos.</p></div><div className={styles.heroMark}>✦</div></section>
+    <section className={styles.hero}><div><p className={styles.eyebrow}>TU PARTIDA, TUS MEJORES MOMENTOS</p><h2>Convertí tus <em>kills</em><br/>en clips épicos.</h2><p className={styles.sub}>Detectá posibles derribos de cualquier arma, elegí tus jugadas y mejorá la imagen en pocos pasos.</p></div><div className={styles.heroMark}>✦</div></section>
     <section className={styles.panel}>
       <div className={styles.sectionHead}><div><span className={styles.step}>01 / IMPORTAR</span><h3>Tu video de partida</h3></div><span className={styles.status}>{file ? "VIDEO CARGADO" : "ESPERANDO VIDEO"}</span></div>
       <label className={styles.drop}><input type="file" accept="video/*" onChange={e=>importFile(e.target.files?.[0])}/><span className={styles.uploadIcon}>＋</span><strong>{file ? file.name : "Elegí un video"}</strong><small>{file ? `${(file.size/1024/1024).toFixed(1)} MB · ${fmt(duration)}` : "MP4, MOV o WebM · desde tu dispositivo"}</small></label>
@@ -222,8 +263,8 @@ export default function Home() {
       {url && <div className={styles.preview}><canvas ref={canvasRef}/><span className={styles.previewTag}>VISTA PREVIA</span></div>}
     </section>
     <section className={styles.panel}>
-      <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de momentos rojos</h3></div><span className={styles.status}>ASISTIDO</span></div>
-      <p className={styles.help}>La detección actual es una primera aproximación visual y todavía puede confundir destellos, HUD o explosiones con una baja. Estamos mejorando el reconocimiento del aviso real de eliminación.</p>
+      <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de derribos</h3></div><span className={styles.status}>ASISTIDO</span></div>
+      <p className={styles.help}>Busca cambios en el registro de bajas del HUD y señales visuales complementarias. No depende de tiros rojos ni de un arma concreta; puede generar candidatos falsos si cambia mucho la imagen o la posición del HUD.</p>
       <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
       {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
       {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>DESTELLO {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}

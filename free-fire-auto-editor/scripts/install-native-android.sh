@@ -15,6 +15,7 @@ deps = '''
     implementation "androidx.media3:media3-transformer:1.5.1"
     implementation "androidx.media3:media3-effect:1.5.1"
     implementation "androidx.media3:media3-common:1.5.1"
+    implementation "com.google.mlkit:text-recognition:16.0.1"
 '''
 if "media3-transformer" not in s:
     s = re.sub(r'(dependencies\s*\{)', r'\1' + deps, s, count=1)

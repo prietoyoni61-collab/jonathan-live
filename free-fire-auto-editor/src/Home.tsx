@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState } from "react";
+import { encodeCanvasVideo } from "./encodeCanvasVideo";
+import styles from "./Home.module.css";
+
+type Moment = { time: number; score: number; start: number; end: number };
+const fmt = (n: number) => `${Math.floor(n / 60).toString().padStart(2,"0")}:${Math.floor(n % 60).toString().padStart(2,"0")}`;
+
+export default function Home() {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState("");
+  const [duration, setDuration] = useState(0);
+  const [moments, setMoments] = useState<Moment[]>([]);
+  const [selected, setSelected] = useState(0);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [brightness, setBrightness] = useState(100);
+  const [contrast, setContrast] = useState(112);
+  const [saturation, setSaturation] = useState(118);
+  const [start, setStart] = useState(0);
+  const [end, setEnd] = useState(0);
+  const [message, setMessage] = useState("Importá una partida para empezar.");
+
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  useEffect(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !url) return;
+    const draw = () => {
+      if (!video.videoWidth) return;
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    };
+    video.addEventListener("seeked", draw);
+    draw();
+    return () => video.removeEventListener("seeked", draw);
+  }, [url, brightness, contrast, saturation]);
+
+  const importFile = (f?: File) => {
+    if (!f) return;
+    if (!f.type.startsWith("video/")) { setMessage("Elegí un archivo de video."); return; }
+    if (url) URL.revokeObjectURL(url);
+    setFile(f); setUrl(URL.createObjectURL(f)); setMoments([]); setSelected(0);
+    setMessage("Video cargado. Ya podés analizar los momentos destacados.");
+  };
+
+  const analyze = async () => {
+    const video = videoRef.current;
+    if (!video || !duration) return;
+    setAnalyzing(true); setMoments([]); setMessage("Analizando cuadros en busca de destellos rojos…");
+    const probe = document.createElement("canvas"); probe.width = 160; probe.height = 90;
+    const ctx = probe.getContext("2d", { willReadFrequently: true });
+    if (!ctx) { setAnalyzing(false); return; }
+    const found: Moment[] = [];
+    const oldTime = video.currentTime;
+    const step = Math.max(.35, duration / 240);
+    try {
+      for (let t = 0; t < duration; t += step) {
+        video.currentTime = t;
+        await new Promise<void>(resolve => video.addEventListener("seeked", () => resolve(), { once: true }));
+        ctx.drawImage(video, 0, 0, probe.width, probe.height);
+        const data = ctx.getImageData(0, 0, probe.width, probe.height).data;
+        let red = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 155 && data[i] > data[i+1] * 1.65 && data[i] > data[i+2] * 1.35) red++;
+        const score = red / (probe.width * probe.height);
+        if (score > .055 && (!found.length || t - found[found.length - 1].time > 2.4)) found.push({ time: t, score, start: Math.max(0,t-3.5), end: Math.min(duration,t+3.5) });
+        setProgress(Math.min(100, Math.round(t / duration * 100)));
+      }
+      setMoments(found); setSelected(0);
+      if (found.length) { setStart(found[0].start); setEnd(found[0].end); setMessage(`Encontramos ${found.length} posibles momentos con destellos rojos. Revisalos: no todos necesariamente son kills.`); }
+      else setMessage("No encontramos destellos rojos claros. Podés marcar el momento manualmente con la línea de tiempo.");
+    } catch { setMessage("No se pudo analizar este video. Probá con otro formato o marcá el clip manualmente."); }
+    finally { video.currentTime = oldTime; setAnalyzing(false); setProgress(100); }
+  };
+
+  const chooseMoment = (i: number) => { const m = moments[i]; setSelected(i); setStart(m.start); setEnd(m.end); if (videoRef.current) videoRef.current.currentTime = m.time; };
+
+  const exportClip = async () => {
+    const video = videoRef.current;
+    if (!video || !file || end <= start) return;
+    setExporting(true); setProgress(0); setMessage("Preparando exportación… mantené la aplicación abierta.");
+    const width = 720, height = 1280, fps = 30;
+    const frameCount = Math.max(1, Math.ceil((end-start)*fps));
+    try {
+      let audio: AudioBuffer | undefined;
+      const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioContextClass) {
+        try {
+          const audioContext = new AudioContextClass();
+          const decoded = await audioContext.decodeAudioData(await file.arrayBuffer());
+          const from = Math.min(decoded.length, Math.floor(start * decoded.sampleRate));
+          const to = Math.min(decoded.length, Math.floor(end * decoded.sampleRate));
+          if (to > from) {
+            audio = audioContext.createBuffer(decoded.numberOfChannels, to - from, decoded.sampleRate);
+            for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+              audio.copyToChannel(decoded.getChannelData(channel).slice(from, to), channel);
+            }
+          }
+          await audioContext.close();
+        } catch { setMessage("No se pudo leer el audio; voy a exportar el video sin sonido."); }
+      }
+      const result = await encodeCanvasVideo({ width, height, fps, frameCount, audio,
+        onProgress: p => setProgress(Math.round(p*100)),
+        drawFrame: async (ctx, frame) => {
+          const t = start + frame/fps;
+          if (Math.abs(video.currentTime-t) > .015) {
+            video.currentTime = t;
+            await new Promise<void>(resolve => video.addEventListener("seeked", () => resolve(), { once: true }));
+          }
+          const vw=video.videoWidth, vh=video.videoHeight;
+          const scale=Math.max(width/vw,height/vh), sw=width/scale, sh=height/scale;
+          const sx=(vw-sw)/2, sy=(vh-sh)/2;
+          ctx.filter=`brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+          ctx.drawImage(video,sx,sy,sw,sh,0,0,width,height);
+        }
+      });
+      const a=document.createElement("a"); a.href=URL.createObjectURL(result.blob); a.download=`free-fire-clip-${Date.now()}.${result.extension}`; a.click(); URL.revokeObjectURL(a.href);
+      setMessage(result.extension === "mp4" ? "¡Clip MP4 exportado! El archivo original sigue intacto." : "Tu navegador exportó WebM porque no ofrece codificación MP4. El original sigue intacto.");
+    } catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo exportar el clip."); }
+    finally { setExporting(false); }
+  };
+
+  return <main className={styles.app}>
+    <header className={styles.header}><div className={styles.brand}><div className={styles.logo}>FF</div><div><span className={styles.kicker}>CREATOR STUDIO</span><h1>FREE FIRE <b>AUTO EDITOR</b></h1></div></div><span className={styles.version}>BETA · 01</span></header>
+    <section className={styles.hero}><div><p className={styles.eyebrow}>TU PARTIDA, TUS MEJORES MOMENTOS</p><h2>Convertí tus <em>kills</em><br/>en clips épicos.</h2><p className={styles.sub}>Detectá destellos, elegí tus mejores jugadas y mejorá la imagen en pocos pasos.</p></div><div className={styles.heroMark}>✦</div></section>
+    <section className={styles.panel}>
+      <div className={styles.sectionHead}><div><span className={styles.step}>01 / IMPORTAR</span><h3>Tu video de partida</h3></div><span className={styles.status}>{file ? "VIDEO CARGADO" : "ESPERANDO VIDEO"}</span></div>
+      <label className={styles.drop}><input type="file" accept="video/*" onChange={e=>importFile(e.target.files?.[0])}/><span className={styles.uploadIcon}>＋</span><strong>{file ? file.name : "Elegí un video"}</strong><small>{file ? `${(file.size/1024/1024).toFixed(1)} MB · ${fmt(duration)}` : "MP4, MOV o WebM · desde tu dispositivo"}</small></label>
+      <video ref={videoRef} src={url || undefined} controls playsInline className={styles.sourceVideo} onLoadedMetadata={e=>{const d=e.currentTarget.duration;setDuration(d);setEnd(d);}} />
+      {url && <div className={styles.preview}><canvas ref={canvasRef}/><span className={styles.previewTag}>VISTA PREVIA</span></div>}
+    </section>
+    <section className={styles.panel}>
+      <div className={styles.sectionHead}><div><span className={styles.step}>02 / DETECCIÓN</span><h3>Buscador de momentos rojos</h3></div><span className={styles.status}>ASISTIDO</span></div>
+      <p className={styles.help}>Busca cambios de color rojo en los cuadros del video para sugerir momentos. Es una detección visual inicial: puede confundir efectos, HUD o explosiones con un tiro rojo.</p>
+      <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
+      {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
+      {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>DESTELLO {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}
+      {url && <div className={styles.manual}><label>Marcar inicio <b>{fmt(start)}</b><input type="range" min="0" max={Math.max(1,duration)} step="0.1" value={start} onChange={e=>setStart(Math.min(Number(e.target.value),end-.2))}/></label><label>Marcar final <b>{fmt(end)}</b><input type="range" min="0" max={Math.max(1,duration)} step="0.1" value={end} onChange={e=>setEnd(Math.max(Number(e.target.value),start+.2))}/></label></div>}
+    </section>
+    <section className={styles.panel}>
+      <div className={styles.sectionHead}><div><span className={styles.step}>03 / MEJORA VISUAL</span><h3>Realzá tu jugada</h3></div><span className={styles.status}>EDITABLE</span></div>
+      <div className={styles.sliders}>{[["Brillo",brightness,setBrightness],["Contraste",contrast,setContrast],["Color",saturation,setSaturation]].map(([name,value,setter])=><label key={name as string} className={styles.slider}><span>{name as string}<b>{value as number}%</b></span><input type="range" min={50} max={160} value={value as number} onChange={e=>(setter as (n:number)=>void)(Number(e.target.value))}/></label>)}</div>
+      <p className={styles.note}>Los ajustes de brillo, contraste y color se aplican a la vista previa y al clip exportado. El original no se modifica. La nitidez avanzada queda para una próxima mejora.</p>
+    </section>
+    <section className={styles.exportPanel}><div><span className={styles.step}>04 / EXPORTAR</span><h3>Listo para compartir</h3><p>Vertical 9:16 · 720 × 1280 · 30 FPS</p></div><button className={styles.export} disabled={!url||exporting||end<=start} onClick={exportClip}>{exporting? `EXPORTANDO ${progress}%` : "EXPORTAR CLIP ↗"}</button></section>
+    <div className={styles.message} role="status">{message}</div>
+    <footer>FREE FIRE AUTO EDITOR <span>HECHO PARA CREAR · NO MODIFICA TU ORIGINAL</span></footer>
+  </main>;
+}

@@ -16,9 +16,7 @@ export default function Home() {
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [exporting, setExporting] = useState(false);
-  const [brightness, setBrightness] = useState(100);
-  const [contrast, setContrast] = useState(112);
-  const [saturation, setSaturation] = useState(118);
+  const autoFilter = "brightness(104%) contrast(116%) saturate(125%)";
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
   const [message, setMessage] = useState("Importá una partida para empezar.");
@@ -33,13 +31,13 @@ export default function Home() {
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+      ctx.filter = autoFilter;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     };
     video.addEventListener("seeked", draw);
     draw();
     return () => video.removeEventListener("seeked", draw);
-  }, [url, brightness, contrast, saturation]);
+  }, [url]);
 
   const importFile = (f?: File) => {
     if (!f) return;
@@ -115,7 +113,7 @@ export default function Home() {
           const vw=video.videoWidth, vh=video.videoHeight;
           const scale=Math.max(width/vw,height/vh), sw=width/scale, sh=height/scale;
           const sx=(vw-sw)/2, sy=(vh-sh)/2;
-          ctx.filter=`brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+          ctx.filter=autoFilter;
           ctx.drawImage(video,sx,sy,sw,sh,0,0,width,height);
         }
       });
@@ -140,12 +138,16 @@ export default function Home() {
       <button className={styles.primary} disabled={!url||analyzing||exporting} onClick={analyze}>{analyzing ? `ANALIZANDO ${progress}%` : "✦ ANALIZAR PARTIDA"}</button>
       {analyzing && <div className={styles.progress}><i style={{width:`${progress}%`}}/></div>}
       {moments.length>0 && <div className={styles.moments}>{moments.map((m,i)=><button key={i} className={`${styles.moment} ${selected===i?styles.active:""}`} onClick={()=>chooseMoment(i)}><b>DESTELLO {String(i+1).padStart(2,"0")}</b><span>{fmt(m.time)}</span><small>Señal {Math.round(m.score*100)}%</small></button>)}</div>}
-      {url && <div className={styles.manual}><label>Marcar inicio <b>{fmt(start)}</b><input type="range" min="0" max={Math.max(1,duration)} step="0.1" value={start} onChange={e=>setStart(Math.min(Number(e.target.value),end-.2))}/></label><label>Marcar final <b>{fmt(end)}</b><input type="range" min="0" max={Math.max(1,duration)} step="0.1" value={end} onChange={e=>setEnd(Math.max(Number(e.target.value),start+.2))}/></label></div>}
+
     </section>
     <section className={styles.panel}>
-      <div className={styles.sectionHead}><div><span className={styles.step}>03 / MEJORA VISUAL</span><h3>Realzá tu jugada</h3></div><span className={styles.status}>EDITABLE</span></div>
-      <div className={styles.sliders}>{[["Brillo",brightness,setBrightness],["Contraste",contrast,setContrast],["Color",saturation,setSaturation]].map(([name,value,setter])=><label key={name as string} className={styles.slider}><span>{name as string}<b>{value as number}%</b></span><input type="range" min={50} max={160} value={value as number} onChange={e=>(setter as (n:number)=>void)(Number(e.target.value))}/></label>)}</div>
-      <p className={styles.note}>Los ajustes de brillo, contraste y color se aplican a la vista previa y al clip exportado. El original no se modifica. La nitidez avanzada queda para una próxima mejora.</p>
+      <div className={styles.sectionHead}><div><span className={styles.step}>03 / MEJORA VISUAL</span><h3>Mejora automática</h3></div><span className={styles.status}>AUTOMÁTICO</span></div>
+      <p className={styles.help}>Al exportar, cada clip recibe automáticamente un realce de color, contraste y brillo, con un acabado visual uniforme. No hay controles manuales ni ajustes que tengas que configurar.</p>
+      <div className={styles.moments}>
+        <div className={styles.moment}><b>COLOR INTENSIFICADO</b><small>Realce automático</small></div>
+        <div className={styles.moment}><b>CONTRASTE Y BRILLO</b><small>Optimización automática</small></div>
+        <div className={styles.moment}><b>EFECTO VISUAL</b><small>Acabado automático sutil</small></div>
+      </div>
     </section>
     <section className={styles.exportPanel}><div><span className={styles.step}>04 / EXPORTAR</span><h3>Listo para compartir</h3><p>Vertical 9:16 · 720 × 1280 · 30 FPS</p></div><button className={styles.export} disabled={!url||exporting||end<=start} onClick={exportClip}>{exporting? `EXPORTANDO ${progress}%` : "EXPORTAR CLIP ↗"}</button></section>
     <div className={styles.message} role="status">{message}</div>

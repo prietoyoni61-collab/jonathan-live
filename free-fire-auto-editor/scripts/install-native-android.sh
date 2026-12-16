@@ -17,7 +17,7 @@ deps = '''
     implementation "androidx.media3:media3-common:1.5.1"
 '''
 if "media3-transformer" not in s:
-    s = re.sub(r'(dependencies\\s*\\{)', r'\\1' + deps, s, count=1)
+    s = re.sub(r'(dependencies\s*\{)', r'\1' + deps, s, count=1)
 gradle.write_text(s)
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 m = manifest.read_text()
@@ -27,7 +27,7 @@ permissions = '''
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 '''
 if "FOREGROUND_SERVICE_DATA_SYNC" not in m:
-    m = m.replace("<application", permissions + "\\n    <application", 1)
+    m = m.replace("<application", permissions + "\n    <application", 1)
 service = '''
         <service
             android:name=".NativeExportService"
@@ -35,6 +35,6 @@ service = '''
             android:foregroundServiceType="dataSync" />
 '''
 if "NativeExportService" not in m:
-    m = m.replace("</application>", service + "\\n    </application>", 1)
+    m = m.replace("</application>", service + "\n    </application>", 1)
 manifest.write_text(m)
 PY

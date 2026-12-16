@@ -66,7 +66,7 @@ export default function Home() {
     if (!f.type.startsWith("video/")) { setMessage("Elegí un archivo de video."); return; }
     if (url) URL.revokeObjectURL(url);
     setFile(f); setUrl(URL.createObjectURL(f)); setMoments([]); setSelected(0);
-    setMessage("Video cargado. Ya podés analizar los momentos destacados.");
+    setMessage("Video cargado. Se buscarán únicamente tus derribos.");
   };
 
   const exportMontage = async (clips: Moment[]) => {
@@ -99,7 +99,7 @@ export default function Home() {
     if (!file || !duration) return;
     if (!Capacitor.isNativePlatform()) { setMessage("El reconocimiento automático de bajas está disponible en la APK Android."); return; }
     setAnalyzing(true); setMoments([]); setProgress(0);
-    setMessage("Preparando el video para reconocer derribos y eliminaciones…");
+    setMessage("Buscando únicamente los avisos de «Derribado»…");
     try {
       await NativeExport.beginUpload();
       const chunkSize = 1024 * 1024;
@@ -109,27 +109,32 @@ export default function Home() {
         await NativeExport.appendUploadChunk({ data: btoa(binary) });
         setProgress(Math.min(25, Math.round(((offset + bytes.length) / file.size) * 25)));
       }
-      setMessage("Leyendo avisos de derribo y eliminación dentro del video…");
+      setMessage("Reconociendo cada aviso de «Derribado»…");
       const scan = await NativeExport.scanVideo();
-      const events = (scan.events || []).map(e => e.timeMs / 1000).filter(t => t >= 0 && t <= duration);
-      const groups: number[][] = [];
+      // One detected knockdown = one highlight. Never merge separate
+      // knockdowns into a single long sequence.
+      const events = (scan.events || [])
+        .filter(e => e.kind === "derribo")
+        .map(e => e.timeMs / 1000)
+        .filter(t => t >= 0 && t <= duration)
+        .sort((a, b) => a - b);
+      const uniqueEvents: number[] = [];
       for (const t of events) {
-        const last = groups[groups.length - 1];
-        if (last && t - last[last.length - 1] <= 4.5) last.push(t);
-        else groups.push([t]);
+        if (!uniqueEvents.length || t - uniqueEvents[uniqueEvents.length - 1] >= 2.2) uniqueEvents.push(t);
       }
-      const found: Moment[] = groups.map(group => {
-        const first = group[0], last = group[group.length - 1];
-        const start = Math.max(0, first - 5.0);
-        return { time: last, score: group.length, start, end: Math.min(duration, last + 2.8, start + 13) };
-      }).filter(m => m.end - m.start >= 2.5);
+      const found: Moment[] = uniqueEvents.map(t => ({
+        time: t,
+        score: 1,
+        start: Math.max(0, t - 3.8),
+        end: Math.min(duration, t + 2.4)
+      })).filter(m => m.end - m.start >= 2.5);
       setMoments(found); setSelected(0);
       if (found.length) {
         setStart(found[0].start); setEnd(found[0].end);
-        setMessage("Reconocimos " + found.length + " secuencias con avisos de baja. Preparando el montaje…");
+        setMessage("Encontramos " + found.length + " derribos. Preparando un clip por cada uno…");
         await exportMontage(found);
       } else {
-        setMessage("No se reconocieron avisos de derribo o eliminación. Este video puede tener otro idioma o una posición de HUD diferente.");
+        setMessage("No se encontraron avisos de «Derribado» en este video.");
       }
     } catch (error) {
       setMessage("No se pudo analizar el video: " + (error instanceof Error ? error.message : "error desconocido"));

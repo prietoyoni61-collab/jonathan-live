@@ -74,42 +74,53 @@ public class NativeExportPlugin extends Plugin {
                 retriever.setDataSource(inputFile.getAbsolutePath());
                 String raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
                 long durationMs = raw == null ? 0 : Long.parseLong(raw);
-                // The source is portrait. Keep its aspect ratio: 480x270 was squeezing
-                // the kill-feed text vertically and made ML Kit miss "Derribado".
+                String widthRaw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                String heightRaw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                int sourceWidth = widthRaw == null ? 0 : Integer.parseInt(widthRaw);
+                int sourceHeight = heightRaw == null ? 0 : Integer.parseInt(heightRaw);
+                boolean landscape = sourceWidth >= sourceHeight;
+                // Keep the source aspect ratio. Free Fire's kill feed moves with the
+                // recording orientation: landscape HUD is bottom-left; portrait HUD
+                // is lower-center. The old fixed portrait crop missed landscape feeds.
+                int targetW = landscape ? 640 : 360;
+                int targetH = landscape ? 288 : 640;
                 long stepMs = 300;
                 long lastEvent = -10000;
                 for (long t = 0; t < durationMs; t += stepMs) {
                     Bitmap frame;
                     if (android.os.Build.VERSION.SDK_INT >= 27) {
                         frame = retriever.getScaledFrameAtTime(t * 1000,
-                            MediaMetadataRetriever.OPTION_CLOSEST, 360, 640);
+                            MediaMetadataRetriever.OPTION_CLOSEST, targetW, targetH);
                     } else {
                         Bitmap original = retriever.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
                         if (original == null) continue;
-                        int targetW = 360;
-                        int targetH = Math.max(1, Math.round(original.getHeight() * (targetW / (float) original.getWidth())));
-                        frame = Bitmap.createScaledBitmap(original, targetW, targetH, true);
+                        float scale = Math.min(targetW / (float) original.getWidth(), targetH / (float) original.getHeight());
+                        int scaledW = Math.max(1, Math.round(original.getWidth() * scale));
+                        int scaledH = Math.max(1, Math.round(original.getHeight() * scale));
+                        frame = Bitmap.createScaledBitmap(original, scaledW, scaledH, true);
                         if (frame != original) original.recycle();
                     }
                     if (frame == null) continue;
                     int fw = frame.getWidth(), fh = frame.getHeight();
-                    // Free Fire's "Derribado" feed sits around the lower-center HUD.
-                    int left = Math.max(0, (int)(fw * 0.10f));
-                    int top = Math.max(0, (int)(fh * 0.50f));
-                    int cropW = Math.min(fw - left, (int)(fw * 0.80f));
-                    int cropH = Math.min(fh - top, (int)(fh * 0.20f));
+                    // Search the correct HUD zone for each orientation. In landscape,
+                    // Free Fire's feed is at the lower-left; the old code searched the
+                    // center of a portrait-sized frame and therefore never saw it.
+                    int left = Math.max(0, (int)(fw * (landscape ? 0.02f : 0.06f)));
+                    int top = Math.max(0, (int)(fh * (landscape ? 0.62f : 0.48f)));
+                    int cropW = Math.min(fw - left, (int)(fw * (landscape ? 0.62f : 0.88f)));
+                    int cropH = Math.min(fh - top, (int)(fh * (landscape ? 0.36f : 0.24f)));
                     if (cropW <= 0 || cropH <= 0) { frame.recycle(); continue; }
                     Bitmap crop = Bitmap.createBitmap(frame, left, top, cropW, cropH);
                     frame.recycle();
-                    Bitmap readable = Bitmap.createScaledBitmap(crop, crop.getWidth() * 4, crop.getHeight() * 4, true);
+                    Bitmap readable = Bitmap.createScaledBitmap(crop, crop.getWidth() * 3, crop.getHeight() * 3, true);
                     crop.recycle();
                     Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(readable, 0)));
                     readable.recycle();
                     String text = result.getText().toLowerCase(java.util.Locale.ROOT)
                         .replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u')
                         .replace('0','o');
-                    // Only count an actual knockdown notice. Do not count team wipes,
-                    // eliminations, BOOYAH, damage numbers or other HUD messages.
+                    // Only count an actual knockdown notice. Team wipes, eliminations,
+                    // BOOYAH and ordinary damage messages are deliberately excluded.
                     boolean down = text.contains("derribado") || text.contains("derribad") || text.contains("derribo");
                     if (down && t - lastEvent >= 2200) {
                         JSONObject event = new JSONObject();

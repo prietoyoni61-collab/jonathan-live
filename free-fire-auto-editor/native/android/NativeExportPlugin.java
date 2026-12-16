@@ -95,13 +95,13 @@ public class NativeExportPlugin extends Plugin {
                     int fw = frame.getWidth(), fh = frame.getHeight();
                     // Free Fire's "Derribado" feed sits around the lower-center HUD.
                     int left = Math.max(0, (int)(fw * 0.10f));
-                    int top = Math.max(0, (int)(fh * 0.59f));
+                    int top = Math.max(0, (int)(fh * 0.50f));
                     int cropW = Math.min(fw - left, (int)(fw * 0.80f));
-                    int cropH = Math.min(fh - top, (int)(fh * 0.19f));
+                    int cropH = Math.min(fh - top, (int)(fh * 0.20f));
                     if (cropW <= 0 || cropH <= 0) { frame.recycle(); continue; }
                     Bitmap crop = Bitmap.createBitmap(frame, left, top, cropW, cropH);
                     frame.recycle();
-                    Bitmap readable = Bitmap.createScaledBitmap(crop, crop.getWidth() * 3, crop.getHeight() * 3, true);
+                    Bitmap readable = Bitmap.createScaledBitmap(crop, crop.getWidth() * 4, crop.getHeight() * 4, true);
                     crop.recycle();
                     Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(readable, 0)));
                     readable.recycle();
